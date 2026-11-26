@@ -162,7 +162,7 @@ export default async function ConfigurarNotas() {
               <div className="field"><label htmlFor="nbs">Código NBS (9 números)</label><input id="nbs" name="nbs" inputMode="numeric" defaultValue={v(sv.codigoNbs)} required /></div>
             </div>
             <div className="grid2">
-              <div className="field"><label htmlFor="aliquota">Alíquota do ISS (%)</label><input id="aliquota" name="aliquota" inputMode="decimal" defaultValue={v(sv.aliquotaIss).replace(".", ",")} placeholder="ex.: 5" required /></div>
+              <div className="field"><label htmlFor="aliquota">Alíquota do ISS (%)</label><input id="aliquota" name="aliquota" inputMode="decimal" defaultValue={v(sv.aliquotaIss).replace(".", ",")} placeholder="ex.: 5 ou 2,79" required /></div>
               <div className="field"><label htmlFor="prefixo">Começo do texto da nota</label><input id="prefixo" name="prefixo" defaultValue={v(cfg.prefixoDescricao) || "Hospedagem"} /></div>
             </div>
             <p className="muted small">O texto da nota fica: “[começo] – [chalé] – [check-in] a [check-out] – [N] noites – Reserva [nº]”. O valor é o total da reserva, com o ISS incluído.</p>

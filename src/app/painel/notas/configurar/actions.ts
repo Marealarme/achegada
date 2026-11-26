@@ -34,7 +34,7 @@ export async function salvarConfigNfse(_: string, f: FormData): Promise<string> 
   const codMun = dig(f, "codigo_municipal");
   const cnae = dig(f, "cnae");
   const nbs = dig(f, "nbs");
-  const aliquota = Number(txt(f, "aliquota", 6).replace(",", "."));
+  const aliquota = Number(txt(f, "aliquota", 10).replace(",", "."));
   const cst = dig(f, "cst"), cClass = dig(f, "cclasstrib"), indOp = dig(f, "indop");
   // operação com imóvel: o padrão nacional exige o grupo "imóvel" na nota (erro E0932)
   const imovelObrigatorio = ["020101", "020201", "020202", "020301", "020401"].includes(indOp);
@@ -54,7 +54,7 @@ export async function salvarConfigNfse(_: string, f: FormData): Promise<string> 
       : "Informe o item da lista de serviços no formato 10.05 ou 9.01.";
   if (!codMun) return "Informe o código de tributação municipal (está no cadastro do serviço na prefeitura ou na Digisan).";
   if (nbs.length !== 9) return "Informe o código NBS com 9 números (ex.: 110012100).";
-  if (!(aliquota > 0 && aliquota <= 5)) return "Informe a alíquota do ISS entre 0,01 e 5.";
+  if (!(Number.isFinite(aliquota) && aliquota >= 0 && aliquota <= 100)) return "Informe a alíquota do ISS em %, só com números (ex.: 5 ou 2,79).";
   if ((imovelObrigatorio || temImovel) && (im.cep.length !== 8 || im.uf.length !== 2 || !im.logradouro || !im.numero || !im.bairro || !im.cidade))
     return "Preencha o endereço do imóvel (CEP com 8 números, UF, rua, número, bairro e cidade): o indicador de operação informado é de imóvel e o padrão nacional exige.";
   if (cst.length !== 3 || cClass.length !== 6 || indOp.length !== 6) return "Informe a classificação do IBS/CBS: CST (3 números), classificação tributária (6) e indicador de operação (6).";
@@ -84,7 +84,7 @@ export async function salvarConfigNfse(_: string, f: FormData): Promise<string> 
     tipoTributacao: servicoAntes.tipoTributacao && servicoAntes.tipoTributacao !== 1 ? servicoAntes.tipoTributacao : 6,
     indicadorExigibilidade: servicoAntes.indicadorExigibilidade ?? 1,
     issRetido: servicoAntes.issRetido ?? false,
-    aliquotaIss: Math.round(aliquota * 100) / 100,
+    aliquotaIss: Math.round(aliquota * 10000) / 10000,
     ibscbs: {
       ...((servicoAntes.ibscbs as object) ?? {}), cst, codigoClassificacaoTributaria: cClass, codigoIndicadorOperacao: indOp, tipoOperacao: "1",
       imovel: temImovel ? {
