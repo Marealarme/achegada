@@ -167,7 +167,11 @@ export async function cadastrarEmitente(_: string, f: FormData): Promise<string>
     ...(txt(f, "e_login_pref", 80) ? { loginPrefeitura: txt(f, "e_login_pref", 80), senhaPrefeitura: String(f.get("e_senha_pref") ?? "") } : {}),
   };
   const r = await salvarEmpresa(k.chave, empresa);
-  if (!r.ok) return `A Digisan recusou o cadastro da empresa: ${mensagemErro(r)}`;
+  if (!r.ok) {
+    // registra a resposta da Digisan no log do servidor (sem senhas) para o suporte ver o motivo completo
+    console.error("[nfse] cadastro da empresa recusado", s.pousada.id, cnpj, r.status, JSON.stringify(r.corpo ?? r.erro ?? null).slice(0, 2000));
+    return `A Digisan recusou o cadastro da empresa: ${mensagemErro(r)}`;
+  }
 
   const arq = f.get("e_certificado");
   const senha = String(f.get("e_cert_senha") ?? "");

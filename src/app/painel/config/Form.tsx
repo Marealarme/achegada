@@ -17,8 +17,8 @@ export default function Form({ action, botao, children, multipart }: { action: A
       {children}
       <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
         <button className="btn primary" type="submit" disabled={pendente}>{pendente ? "Salvando…" : botao}</button>
-        {msg && <span className={ok ? "ok" : "err"} role="status">{msg}</span>}
       </div>
+      {msg && <p className={ok ? "ok" : "err"} role="status" style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{msg}</p>}
     </form>
   );
 }
