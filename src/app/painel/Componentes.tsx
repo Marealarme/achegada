@@ -288,6 +288,10 @@ export function ImportarReservas({ porEmail = null }: { porEmail?: PorEmail }) {
         {arquivo && <span className="arquivo-nome">✓ {arquivo.name} — agora toque em “Importar reservas”</span>}
         <span className="hint">Envie a lista de reservas exportada do seu sistema (.xlsx, .xls ou .csv). Na primeira vez, o A Chegada pergunta em qual coluna está cada informação e guarda a resposta. Se preferir, use a <a href="/painel/modelo-reservas">planilha modelo</a>. Reservas já importadas não duplicam.</span>
       </div>
+      <label className="check">
+        <input type="checkbox" name="passadas" />
+        <span>Trazer também estadias que já terminaram, para emitir nota fiscal atrasada. Elas entram como “Saiu”: não recebem link nem vão para a FNRH.</span>
+      </label>
       {res && <p className={res.ok ? "" : mapear ? "" : "err"} role="status">{res.mensagem}</p>}
 
       {mapear && (

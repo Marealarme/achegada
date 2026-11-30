@@ -20,7 +20,7 @@ async function cancelarNoGoverno(pousadaId: string, fnrhReservaId: string) {
  * Lê a planilha e grava as reservas na pousada. Usada pela tela (Importar reservas) e pelo e-mail de importação.
  * Só chame depois de confirmar de qual pousada é o envio. autorId = quem enviou (null quando veio por e-mail).
  */
-export async function aplicarImportacao(pousadaId: string, autorId: string | null, bytes: Uint8Array, opcoes: { manual?: Indices; refazer?: boolean } = {}): Promise<ResultadoImportacao> {
+export async function aplicarImportacao(pousadaId: string, autorId: string | null, bytes: Uint8Array, opcoes: { manual?: Indices; refazer?: boolean; passadas?: boolean } = {}): Promise<ResultadoImportacao> {
   const db = supabaseServico();
 
   // ligações de colunas já salvas desta pousada (migração 0008; sem ela, a ligação vale só para este envio)
@@ -68,7 +68,7 @@ export async function aplicarImportacao(pousadaId: string, autorId: string | nul
     return v;
   };
 
-  let criadas = 0, atualizadas = 0, canceladas = 0, valoresPassados = 0, vinculadas = 0;
+  let criadas = 0, atualizadas = 0, canceladas = 0, valoresPassados = 0, vinculadas = 0, passadasCriadas = 0;
 
   // vínculo automático: reserva nova da planilha × card criado à mão (sem nº) com a mesma data de check-in.
   // Só liga quando o casamento é único dos dois lados (nome compatível, telefone ou e-mail); senão vira card novo.
@@ -118,6 +118,20 @@ export async function aplicarImportacao(pousadaId: string, autorId: string | nul
       // só completa o valor de quem já está no painel (relatório de notas fiscais)
       const v = valores(r);
       if (atualCard && !/cancel/i.test(r.status) && Object.keys(v).length) { await db.from("reservas").update(v).eq("id", atualCard.id); valoresPassados++; }
+      else if (!atualCard && valida && opcoes.passadas && r.checkOut > r.checkIn) {
+        // pediu para trazer estadias que já terminaram (para emitir nota fiscal atrasada): o card já nasce
+        // como "Saiu" — não entra na fila do WhatsApp, não recebe link e não vai para a FNRH
+        const { error } = await db.from("reservas").insert({
+          titular: r.titular || "Hóspede", telefone: r.telefone.replace(/\D/g, "") || null,
+          check_in: r.checkIn, check_out: r.checkOut,
+          adultos: Math.min(12, Math.max(1, r.adultos)), criancas: Math.min(12, Math.max(0, r.criancas)),
+          unidade_id: await idUnidade(r.quarto), origem: r.origem || null,
+          ota_referencia: ehOta(r.origem) ? r.otaReferencia || r.referencia : null, ...v,
+          checkout_em: `${r.checkOut}T12:00:00-03:00`,
+          pousada_id: pousadaId, referencia_externa: r.referencia, token: randomBytes(12).toString("hex"), criado_por: autorId,
+        });
+        if (error) ignoradas.push(`${quem}: não foi possível criar (estadia já terminou)`); else passadasCriadas++;
+      }
       else ignoradas.push(`${quem}: ${!valida ? `status "${r.status || "sem status"}"` : "estadia já terminou"}`);
       continue;
     }
@@ -169,6 +183,7 @@ export async function aplicarImportacao(pousadaId: string, autorId: string | nul
   const partes = [`${criadas} nova(s)`, `${atualizadas} atualizada(s)`];
   if (canceladas) partes.push(`${canceladas} cancelada(s) na planilha`);
   if (vinculadas) partes.push(`${vinculadas} ligada(s) a card já existente`);
+  if (passadasCriadas) partes.push(`${passadasCriadas} estadia(s) já encerrada(s) trazida(s) para as notas fiscais`);
   if (valoresPassados) partes.push(`valor completado em ${valoresPassados} estadia(s) que já terminaram`);
   if (ignoradas.length) partes.push(`${ignoradas.length} ignorada(s)`);
   const aviso = leitura.mapaNovo && semMapas ? " (ligação de colunas não ficou salva: rode a migração 0008 no Supabase)" : "";

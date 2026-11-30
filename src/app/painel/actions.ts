@@ -236,5 +236,6 @@ export async function importarReservas(_: ResultadoImportacao | null, form: Form
   return aplicarImportacao(perfil.pousada_id as string, auth.user.id, new Uint8Array(await arquivo.arrayBuffer()), {
     manual: form.get("mapear") === "1" ? Object.fromEntries(CAMPOS.map((c) => [c.id, String(form.get(`col_${c.id}`) ?? "")]).filter(([, v]) => v !== "").map(([k, v]) => [k, Number(v)])) as Indices : undefined,
     refazer: form.get("refazer") === "1",
+    passadas: form.get("passadas") === "on" || form.get("passadas") === "1",
   });
 }
