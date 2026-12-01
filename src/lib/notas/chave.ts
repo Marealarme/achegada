@@ -16,8 +16,13 @@ export async function chaveDigisan(db: SupabaseClient, pousadaId: string): Promi
   const { data: p } = await db.from("pousadas").select("slug").eq("id", pousadaId).maybeSingle();
   if (process.env.DIGISAN_API_KEY && p?.slug === (process.env.FNRH_POUSADA_PILOTO ?? "lua")) return { chave: process.env.DIGISAN_API_KEY, origem: "servidor" };
   // Conta Gateway da Inn Experts (notas inclusas no plano): vale para toda pousada sem chave própria.
-  // Variável DIGISAN_GATEWAY_KEY na Vercel; sem ela, nada muda.
-  if (process.env.DIGISAN_GATEWAY_KEY) return { chave: process.env.DIGISAN_GATEWAY_KEY, origem: "gateway" };
+  // A variável DIGISAN_GATEWAY_KEY liga o Gateway. A conta Gateway é a mesma conta Digisan da Inn Expert
+  // (a da chave DIGISAN_API_KEY, que já emite as notas da piloto), então essa chave é usada primeiro;
+  // a DIGISAN_GATEWAY_KEY guardada antes era recusada pela Digisan (401).
+  if (process.env.DIGISAN_GATEWAY_KEY) {
+    const chave = (process.env.DIGISAN_API_KEY || process.env.DIGISAN_GATEWAY_KEY).trim();
+    return { chave, origem: "gateway" };
+  }
   return null;
 }
 
