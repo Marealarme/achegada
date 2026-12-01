@@ -9,7 +9,7 @@ import { CAMPOS, type Indices } from "@/lib/importacao";
 import { aplicarImportacao, type ResultadoImportacao } from "@/lib/importarReservas";
 export type { ResultadoImportacao };
 import { cancelarReserva, checkinReserva, checkoutReserva, ErroFnrh } from "@/lib/fnrh/cliente";
-import { registrarSaidaNoGoverno } from "@/lib/fnrh/saida";
+import { registrarChegadaNoGoverno, registrarSaidaNoGoverno } from "@/lib/fnrh/saida";
 import { processarEnvio } from "@/lib/fnrh/envio";
 
 export async function criarReserva(_: string, form: FormData): Promise<string> {
@@ -143,17 +143,9 @@ export async function registrarChegada(form: FormData) {
     revalidatePath("/painel");
     return;
   }
-  try {
-    await checkinReserva(reserva.pousada_id, reserva.fnrh_reserva_id, agora);
-    await db.from("reservas").update({ checkin_em: agora.toISOString(), fnrh_erro: null }).eq("id", reserva.id);
-  } catch (e) {
-    // o governo responde 400 "… - Check-in realizado" quando o check-in JÁ existe lá (ex.: feito antes): não é erro
-    if (e instanceof ErroFnrh && /check-in realizado/i.test(e.message)) {
-      await db.from("reservas").update({ checkin_em: agora.toISOString(), fnrh_erro: null }).eq("id", reserva.id);
-    } else {
-      await db.from("reservas").update({ fnrh_erro: e instanceof ErroFnrh ? `Check-in não registrado: ${e.message}` : "Check-in não registrado." }).eq("id", reserva.id);
-    }
-  }
+  // chegada em dia que já passou vai com a data da chegada (14h); "check-in realizado" no governo não é erro
+  const { data: ci } = await db.from("reservas").select("check_in").eq("id", reserva.id).maybeSingle();
+  await registrarChegadaNoGoverno(db, { ...reserva, check_in: (ci?.check_in as string) ?? agora.toISOString().slice(0, 10) });
   revalidatePath("/painel");
   revalidatePath(`/painel/ficha/${reserva.id}`);
 }
