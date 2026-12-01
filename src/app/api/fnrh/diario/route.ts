@@ -1,5 +1,6 @@
 import { supabaseServico } from "@/lib/supabase";
 import { processarEnvio } from "@/lib/fnrh/envio";
+import { registrarSaidaNoGoverno, type ReservaSaida } from "@/lib/fnrh/saida";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -14,13 +15,21 @@ export async function GET(req: Request) {
   const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
   const { data: fila } = await db.from("fnrh_envios").select("reserva_id").not("payload", "is", null);
   const ids = (fila ?? []).map((f) => f.reserva_id as string);
-  if (!ids.length) return Response.json({ enviados: 0 });
-  const { data: reservas } = await db.from("reservas").select("id, checkin_em")
+  const { data: reservas } = !ids.length ? { data: [] } : await db.from("reservas").select("id, checkin_em")
     .in("id", ids).is("fnrh_reserva_id", null).is("cancelada_em", null).is("descartada_em", null).lte("check_in", hoje).neq("fnrh_status", "erro");
   let ok = 0, falhas = 0;
   for (const r of (reservas ?? []) as { id: string; checkin_em: string | null }[]) {
     const res = await processarEnvio(r.id, r.checkin_em ? new Date(r.checkin_em) : undefined);
     if (res.ok) ok++; else falhas++;
   }
-  return Response.json({ enviados: ok, falhas });
+
+  // check-out automático: quem já foi ao governo com a chegada registrada e cuja saída é hoje ou já passou
+  // (se a equipe não clicou "Hóspede saiu"). Estadia encerrada vai com a data do check-out, ao meio-dia.
+  const { data: saindo } = await db.from("reservas").select("id, pousada_id, fnrh_reserva_id, check_out, checkin_em")
+    .not("fnrh_reserva_id", "is", null).not("checkin_em", "is", null).is("checkout_em", null).is("cancelada_em", null).lte("check_out", hoje).limit(200);
+  let saidas = 0, saidasFalha = 0;
+  for (const r of (saindo ?? []) as ReservaSaida[]) {
+    if (await registrarSaidaNoGoverno(db, r)) saidas++; else saidasFalha++;
+  }
+  return Response.json({ enviados: ok, falhas, saidas, saidasFalha });
 }

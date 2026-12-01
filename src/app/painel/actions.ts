@@ -9,6 +9,7 @@ import { CAMPOS, type Indices } from "@/lib/importacao";
 import { aplicarImportacao, type ResultadoImportacao } from "@/lib/importarReservas";
 export type { ResultadoImportacao };
 import { cancelarReserva, checkinReserva, checkoutReserva, ErroFnrh } from "@/lib/fnrh/cliente";
+import { registrarSaidaNoGoverno } from "@/lib/fnrh/saida";
 import { processarEnvio } from "@/lib/fnrh/envio";
 
 export async function criarReserva(_: string, form: FormData): Promise<string> {
@@ -152,14 +153,13 @@ export async function registrarChegada(form: FormData) {
 export async function registrarSaida(form: FormData) {
   const { db, reserva } = await reservaDaEquipe(String(form.get("id") ?? ""));
   if (!reserva?.fnrh_reserva_id) return;
-  const agora = new Date();
-  try {
-    await checkoutReserva(reserva.pousada_id, reserva.fnrh_reserva_id, agora);
-    await db.from("reservas").update({ checkout_em: agora.toISOString(), fnrh_erro: null }).eq("id", reserva.id);
-  } catch (e) {
-    await db.from("reservas").update({ fnrh_erro: e instanceof ErroFnrh ? `Check-out não registrado: ${e.message}` : "Check-out não registrado." }).eq("id", reserva.id);
-  }
+  const { data } = await db.from("reservas").select("check_out, checkin_em").eq("id", reserva.id).maybeSingle();
+  if (!data) return;
+  // estadia já encerrada: a saída vai com a data do check-out (meio-dia), não com a hora do clique
+  await registrarSaidaNoGoverno(db, { ...reserva, check_out: data.check_out as string, checkin_em: (data.checkin_em as string | null) ?? null });
   revalidatePath("/painel");
+  revalidatePath(`/painel/ficha/${reserva.id}`);
+  revalidatePath("/painel/historico");
 }
 
 export async function cancelarFicha(form: FormData) {

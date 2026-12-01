@@ -7,6 +7,8 @@ import { cpfFormatar, dataCurta, mensagemWhatsApp, noites } from "@/lib/util";
 import Cabecalho from "../../Cabecalho";
 import { BotoesMensagem, EditarWhatsApp } from "../../Componentes";
 import CompletarTomador from "./CompletarTomador";
+import { registrarSaida } from "../../actions";
+import BotaoAcao from "../../BotaoAcao";
 
 export const metadata: Metadata = { title: "Ficha do hóspede" };
 export const dynamic = "force-dynamic";
@@ -18,7 +20,7 @@ type Hosp = {
 type Ficha = {
   id: string; token: string; titular: string; check_in: string; check_out: string; adultos: number; criancas: number; origem: string | null;
   referencia_externa: string | null; ota_referencia: string | null; telefone: string | null; cancelada_em: string | null; descartada_em: string | null;
-  checkin_em: string | null; checkout_em: string | null; fnrh_status: string | null; fnrh_erro: string | null; link_enviado_em: string | null;
+  checkin_em: string | null; checkout_em: string | null; fnrh_status: string | null; fnrh_erro: string | null; link_enviado_em: string | null; fnrh_reserva_id?: string | null;
   unidades: { nome: string } | null;
   hospedes_reserva: { papel: string; hospedes: Hosp | null }[];
   pre_chegadas: { created_at: string; motivo_viagem?: string | null; meio_transporte?: string | null; pet_tem?: boolean | null; pet_nome?: string | null }[];
@@ -36,7 +38,7 @@ export default async function FichaHospede({ params }: { params: Promise<{ id: s
   const s = await sessaoEquipe({ exigirAssinatura: true });
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const campos = (pre: string) => `id, token, titular, check_in, check_out, adultos, criancas, origem, referencia_externa, ota_referencia, telefone, cancelada_em, descartada_em, checkin_em, checkout_em, fnrh_status, fnrh_erro, link_enviado_em, unidades(nome), hospedes_reserva(papel, hospedes(${HOSP})), pre_chegadas(${pre})`;
+  const campos = (pre: string) => `id, token, titular, check_in, check_out, adultos, criancas, origem, referencia_externa, ota_referencia, telefone, cancelada_em, descartada_em, checkin_em, checkout_em, fnrh_status, fnrh_erro, fnrh_reserva_id, link_enviado_em, unidades(nome), hospedes_reserva(papel, hospedes(${HOSP})), pre_chegadas(${pre})`;
   const primeira = await s.db.from("reservas").select(campos("created_at, motivo_viagem, meio_transporte, pet_tem, pet_nome")).eq("id", id).maybeSingle();
   // bancos sem as colunas novas
   const data = primeira.error ? (await s.db.from("reservas").select(campos("created_at")).eq("id", id).maybeSingle()).data : primeira.data;
@@ -77,7 +79,13 @@ export default async function FichaHospede({ params }: { params: Promise<{ id: s
             <dt>Link enviado</dt><dd>{r.link_enviado_em ? dataHora(r.link_enviado_em) : "Não"}</dd>
             <dt>Ficha preenchida</dt><dd>{pre ? dataHora(pre.created_at) : "Ainda não"}</dd>
             <dt>Chegada / saída</dt><dd>{r.checkin_em ? dataHora(r.checkin_em) : "—"} / {r.checkout_em ? dataHora(r.checkout_em) : "—"}</dd>
-            <dt>FNRH (governo)</dt><dd>{r.fnrh_status === "enviado" ? "Registrada" : r.fnrh_status === "erro" ? "Com erro" : pre ? "Pronta, aguardando a chegada" : "Não enviada"}</dd>
+            <dt>FNRH (governo)</dt><dd>{r.fnrh_status === "enviado" ? (r.checkout_em ? "Registrada, com saída" : "Registrada") : r.fnrh_status === "erro" ? "Com erro" : pre ? "Pronta, aguardando a chegada" : "Não enviada"}
+              {r.fnrh_reserva_id && r.checkin_em && !r.checkout_em && !r.cancelada_em && (
+                <form action={registrarSaida} style={{ display: "inline-block", marginLeft: 8 }}>
+                  <input type="hidden" name="id" value={r.id} />
+                  <BotaoAcao aguardando="Registrando no governo…">Registrar saída (check-out)</BotaoAcao>
+                </form>
+              )}</dd>
             {pre?.motivo_viagem && <><dt>Motivo / transporte</dt><dd>{pre.motivo_viagem}{pre.meio_transporte ? ` · ${pre.meio_transporte}` : ""}</dd></>}
             {pre?.pet_tem && <><dt>Pet</dt><dd>{pre.pet_nome || "Sim"}</dd></>}
           </dl>
