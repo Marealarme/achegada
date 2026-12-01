@@ -83,7 +83,7 @@ export function montarNfse(l: LinhaNota, cfg: NfseConfig, cidadeTomador?: string
   if (semAliquota) Object.assign(servicoFixo, { aliquotaIss: 0, valorIss: 0, baseCalculo: 0 });
   const tomador: Record<string, unknown> = {
     nome: h.nome,
-    tipoPessoa: "FISICA",
+    tipoPessoa: digitos(h.cpf).length === 14 ? "JURIDICA" : "FISICA",
     ...(h.email ? { email: h.email } : {}),
     // São Sebastião recusa a tag TelefoneTomador: o telefone só vai quando a config pedir (telefoneTomador: true)
     ...(cfg.telefoneTomador && digitos(h.telefone ?? l.telefoneCard) ? { telefone: digitos(h.telefone ?? l.telefoneCard) } : {}),

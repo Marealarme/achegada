@@ -42,6 +42,10 @@ export default async function FichaHospede({ params }: { params: Promise<{ id: s
   const data = primeira.error ? (await s.db.from("reservas").select(campos("created_at")).eq("id", id).maybeSingle()).data : primeira.data;
   const r = data as unknown as Ficha | null;
   if (!r) notFound();
+  // nota para empresa (CNPJ guardado na reserva, migração 0018)
+  const rpj = await s.db.from("reservas").select("tomador_pj").eq("id", id).maybeSingle();
+  type Pj = { nome: string; cpf: string; cep: string | null; logradouro: string | null; numero: string | null; complemento: string | null; bairro: string | null; cidade: string | null; uf: string | null; email: string | null };
+  const tomadorPj = rpj.error ? null : ((rpj.data as { tomador_pj?: Pj | null } | null)?.tomador_pj ?? null);
 
   const h = await headers();
   const base = process.env.NEXT_PUBLIC_SITE_URL ?? `https://${h.get("host")}`;
@@ -102,13 +106,15 @@ export default async function FichaHospede({ params }: { params: Promise<{ id: s
           </ul>
 
           {(() => {
-            const t = pessoas.find((x) => x.papel === "titular")?.hospedes ?? null;
+            const tit = pessoas.find((x) => x.papel === "titular")?.hospedes ?? null;
+            const t = tomadorPj?.cpf ? { ...tomadorPj, pj: true } : tit ? { ...tit, pj: false } : null;
             const falta = !t || !t.cpf || !t.cep || !t.logradouro;
             return (
               <>
                 <h3>Dados para a nota fiscal</h3>
+                {t?.pj && <p className="small">Nota para a empresa <b>{t.nome}</b> (CNPJ {t.cpf}).</p>}
                 {falta && <p className="aviso small">Falta {!t || !t.cpf ? "CPF" : ""}{(!t || !t.cpf) && (!t?.cep || !t?.logradouro) ? " e " : ""}{!t?.cep || !t?.logradouro ? "endereço" : ""} do titular para emitir a nota.</p>}
-                <CompletarTomador reservaId={r.id} aberto={falta} inicial={{ nome: t?.nome ?? r.titular, cpf: t?.cpf, cep: t?.cep, logradouro: t?.logradouro, numero: t?.numero, complemento: t?.complemento, bairro: t?.bairro, cidade: t?.cidade, uf: t?.uf, email: t?.email }} />
+                <CompletarTomador reservaId={r.id} aberto={falta} inicial={{ nome: t?.nome ?? r.titular, cpf: t?.cpf, cep: t?.cep, logradouro: t?.logradouro, numero: t?.numero, complemento: t?.complemento, bairro: t?.bairro, cidade: t?.cidade, uf: t?.uf, email: t?.email, pj: t?.pj }} />
               </>
             );
           })()}

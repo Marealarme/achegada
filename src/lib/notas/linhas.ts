@@ -9,6 +9,7 @@ export type Tomador = {
   nome: string; cpf: string | null; passaporte: string | null; email: string | null; telefone: string | null;
   cep: string | null; logradouro: string | null; numero: string | null; complemento: string | null; bairro: string | null;
   cidade: string | null; cidade_ibge: number | null; uf: string | null; pais_residencia: string | null; nacionalidade: string | null;
+  pj?: boolean;            // tomador empresa (CNPJ em `cpf`), guardado na reserva
 };
 
 export type LinhaNota = {
@@ -32,6 +33,7 @@ export type LinhaNota = {
 type Res = {
   id: string; titular: string; telefone: string | null; check_in: string; check_out: string; origem: string | null;
   referencia_externa?: string | null; ota_referencia?: string | null; valor_total?: number | null; valor_pago?: number | null;
+  tomador_pj?: Tomador | null;
   unidades: { nome: string } | null; hospedes_reserva: { papel: string; hospedes: Tomador | null }[];
 };
 
@@ -42,7 +44,8 @@ const campos = (extra: string) => `id, titular, telefone, check_in, check_out, o
 export const numeroReserva = (ref: string | null | undefined) => (ref && !ref.startsWith("PL-") ? ref : "");
 
 export function montarLinha(r: Res): LinhaNota {
-  const h = r.hospedes_reserva.find((x) => x.papel === "titular")?.hospedes ?? null;
+  // nota para empresa (CNPJ na reserva) tem prioridade sobre o titular hóspede
+  const h = (r.tomador_pj?.cpf ? { ...r.tomador_pj, pj: true } : null) ?? r.hospedes_reserva.find((x) => x.papel === "titular")?.hospedes ?? null;
   const total = r.valor_total == null ? null : Number(r.valor_total);
   const pago = r.valor_pago == null ? null : Number(r.valor_pago);
   const estrangeiro = !!h?.pais_residencia && h.pais_residencia !== "BR";
@@ -74,6 +77,8 @@ export function montarLinha(r: Res): LinhaNota {
 /** Reservas com check-out entre `de` e `ate` (inclusive). Tolera bancos sem as migrações mais novas. */
 export async function linhasNotas(db: SupabaseClient, pousadaId: string, de: string | null, ate: string | null, reservaIds?: string[]): Promise<LinhaNota[]> {
   const tentativas = [
+    [", referencia_externa, ota_referencia, valor_total, valor_pago, tomador_pj", true],
+    [", referencia_externa, ota_referencia, valor_total, valor_pago, tomador_pj", false],
     [", referencia_externa, ota_referencia, valor_total, valor_pago", true],
     [", referencia_externa, ota_referencia, valor_total, valor_pago", false],
     [", referencia_externa, ota_referencia", false],

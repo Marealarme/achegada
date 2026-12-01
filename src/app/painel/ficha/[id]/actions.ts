@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { sessaoEquipe } from "@/lib/sessao";
 import { supabaseServico } from "@/lib/supabase";
-import { cpfValido, somenteDigitos } from "@/lib/util";
+import { cnpjValido, cpfValido, somenteDigitos } from "@/lib/util";
 
 export type EstadoTomador = { ok?: boolean; erro?: string; campo?: string };
 
@@ -18,6 +18,7 @@ export async function completarTomador(_: EstadoTomador, f: FormData): Promise<E
   const reservaId = txt(f, "reserva_id", 40);
   if (!/^[0-9a-f-]{36}$/i.test(reservaId)) return { erro: "Reserva inválida. Recarregue a página." };
 
+  const pj = f.get("tipo") === "cnpj";
   const nome = txt(f, "nome", 120);
   const cpf = somenteDigitos(txt(f, "cpf", 20));
   const cep = somenteDigitos(txt(f, "cep", 12));
@@ -26,8 +27,8 @@ export async function completarTomador(_: EstadoTomador, f: FormData): Promise<E
   const ibge = Number(somenteDigitos(txt(f, "cidade_ibge", 7))) || null;
   const email = txt(f, "email", 120);
 
-  if (nome.length < 3) return { erro: "Informe o nome completo do titular.", campo: "nome" };
-  if (!cpfValido(cpf)) return { erro: "CPF inválido. Confira os 11 números.", campo: "cpf" };
+  if (nome.length < 3) return { erro: pj ? "Informe a razão social da empresa." : "Informe o nome completo do titular.", campo: "nome" };
+  if (pj ? !cnpjValido(cpf) : !cpfValido(cpf)) return { erro: pj ? "CNPJ inválido. Confira os 14 números." : "CPF inválido. Confira os 11 números.", campo: "cpf" };
   if (cep.length !== 8) return { erro: "Informe o CEP com 8 números.", campo: "cep" };
   if (!logradouro) return { erro: "Informe a rua.", campo: "logradouro" };
   if (!numero) return { erro: "Informe o número (ou S/N).", campo: "numero" };
@@ -39,6 +40,22 @@ export async function completarTomador(_: EstadoTomador, f: FormData): Promise<E
   const { data: res } = await s.db.from("reservas").select("id").eq("id", reservaId).eq("pousada_id", s.pousada.id).maybeSingle();
   if (!res) return { erro: "Reserva não encontrada." };
   const db = supabaseServico();
+
+  if (pj) {
+    // empresa (CNPJ): fica na própria reserva, não vira hóspede (a ficha do hóspede vai para a FNRH)
+    const tomador_pj = {
+      pj: true, nome, cpf, email: email || null, telefone: null, passaporte: null, cep, logradouro, numero,
+      complemento: complemento || null, bairro, cidade, cidade_ibge: ibge, uf, pais_residencia: "BR", nacionalidade: "BR",
+    };
+    const { error } = await db.from("reservas").update({ tomador_pj }).eq("id", reservaId).eq("pousada_id", s.pousada.id);
+    if (error) return { erro: "Não consegui salvar a empresa. Tente de novo em instantes." };
+    revalidatePath(`/painel/ficha/${reservaId}`);
+    revalidatePath("/painel/notas");
+    revalidatePath("/painel");
+    return { ok: true };
+  }
+  // voltou para CPF: a nota deixa de ir para a empresa
+  await db.from("reservas").update({ tomador_pj: null }).eq("id", reservaId).eq("pousada_id", s.pousada.id);
 
   const dados = {
     pousada_id: s.pousada.id, nome, cpf, cep, logradouro, numero, complemento: complemento || null, bairro, cidade, uf,

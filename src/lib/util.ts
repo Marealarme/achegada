@@ -13,6 +13,17 @@ export function cpfValido(valor: string): boolean {
   return true;
 }
 
+export function cnpjValido(valor: string): boolean {
+  const n = somenteDigitos(valor);
+  if (n.length !== 14 || /^(\d)\1{13}$/.test(n)) return false;
+  const dv = (base: string) => {
+    const pesos = base.length === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const r = pesos.reduce((s, p, i) => s + p * Number(base[i]), 0) % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  return dv(n.slice(0, 12)) === Number(n[12]) && dv(n.slice(0, 13)) === Number(n[13]);
+}
+
 export function cpfFormatar(valor: string): string {
   const n = somenteDigitos(valor).slice(0, 11);
   return n

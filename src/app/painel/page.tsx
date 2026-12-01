@@ -109,11 +109,15 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
   const { data: pCafe } = await db.from("pousadas").select("cafe_incluso").eq("id", sessao.pousada.id).maybeSingle();
   const cafePadrao = (pCafe as { cafe_incluso?: boolean | null } | null)?.cafe_incluso ?? true;
   // titular com CPF e endereço (para a nota fiscal), do card aberto
-  type Tit = { nome: string | null; cpf: string | null; cep: string | null; logradouro: string | null; numero: string | null; complemento: string | null; bairro: string | null; cidade: string | null; uf: string | null; email: string | null };
+  type Tit = { nome: string | null; cpf: string | null; cep: string | null; logradouro: string | null; numero: string | null; complemento: string | null; bairro: string | null; cidade: string | null; uf: string | null; email: string | null; pj?: boolean };
   let tomadorNota: Tit | null = null;
   if (atual) {
     const rt = await db.from("hospedes_reserva").select("hospedes(nome, cpf, cep, logradouro, numero, complemento, bairro, cidade, uf, email)").eq("reserva_id", atual.id).eq("papel", "titular").maybeSingle();
     tomadorNota = ((rt.data as { hospedes: Tit | null } | null)?.hospedes) ?? null;
+    // nota para empresa (CNPJ guardado na reserva, migração 0018) tem prioridade
+    const rpj = await db.from("reservas").select("tomador_pj").eq("id", atual.id).maybeSingle();
+    const pj = rpj.error ? null : (rpj.data as { tomador_pj?: Tit | null } | null)?.tomador_pj;
+    if (pj?.cpf) tomadorNota = { ...pj, pj: true };
   }
   // respostas das perguntas da pousada (migração 0016)
   let respostasExtras: { pergunta: string; resposta: string }[] = [];
@@ -243,8 +247,8 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
           return (
             <div style={{ marginTop: 12 }}>
               {falta && <p className="muted small" style={{ margin: "0 0 6px" }}>Para a nota fiscal falta {!t?.cpf ? "o CPF" : ""}{!t?.cpf && (!t?.cep || !t?.logradouro) ? " e " : ""}{!t?.cep || !t?.logradouro ? "o endereço" : ""} do titular.</p>}
-              <CompletarTomador reservaId={atual.id} aberto={false} rotulo={falta ? "Incluir CPF e endereço do titular" : "Editar CPF e endereço do titular"}
-                inicial={{ nome: t?.nome ?? atual.titular, cpf: t?.cpf, cep: t?.cep, logradouro: t?.logradouro, numero: t?.numero, complemento: t?.complemento, bairro: t?.bairro, cidade: t?.cidade, uf: t?.uf, email: t?.email }} />
+              <CompletarTomador reservaId={atual.id} aberto={false} rotulo={falta ? "Incluir CPF/CNPJ e endereço para a nota" : t?.pj ? "Editar empresa (CNPJ) da nota" : "Editar CPF e endereço do titular"}
+                inicial={{ nome: t?.nome ?? atual.titular, cpf: t?.cpf, cep: t?.cep, logradouro: t?.logradouro, numero: t?.numero, complemento: t?.complemento, bairro: t?.bairro, cidade: t?.cidade, uf: t?.uf, email: t?.email, pj: t?.pj }} />
             </div>
           );
         })()}
