@@ -34,9 +34,17 @@ const fone = (t: string | null) => {
 const dataHora = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "");
 const nasc = (iso: string | null) => (iso ? iso.split("-").reverse().join("/") : "");
 
-export default async function FichaHospede({ params }: { params: Promise<{ id: string }> }) {
+export default async function FichaHospede({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ volta?: string }> }) {
   const s = await sessaoEquipe({ exigirAssinatura: true });
   const { id } = await params;
+  // volta para o Histórico com os mesmos filtros (só busca, datas e "com erro")
+  const { volta = "" } = await searchParams;
+  const vp = new URLSearchParams(volta);
+  const ok = new URLSearchParams();
+  const q0 = (vp.get("q") ?? "").slice(0, 60); if (q0) ok.set("q", q0);
+  for (const k of ["de", "ate"]) { const v = vp.get(k) ?? ""; if (/^\d{4}-\d{2}-\d{2}$/.test(v)) ok.set(k, v); }
+  if (vp.get("erro") === "1") ok.set("erro", "1");
+  const voltaHistorico = `/painel/historico${ok.toString() ? `?${ok.toString()}` : ""}`;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const campos = (pre: string) => `id, token, titular, check_in, check_out, adultos, criancas, origem, referencia_externa, ota_referencia, telefone, cancelada_em, descartada_em, checkin_em, checkout_em, fnrh_status, fnrh_erro, fnrh_reserva_id, link_enviado_em, unidades(nome), hospedes_reserva(papel, hospedes(${HOSP})), pre_chegadas(${pre})`;
   const primeira = await s.db.from("reservas").select(campos("created_at, motivo_viagem, meio_transporte, pet_tem, pet_nome")).eq("id", id).maybeSingle();
@@ -65,7 +73,7 @@ export default async function FichaHospede({ params }: { params: Promise<{ id: s
         <section className="panel">
           <div className="panel-head">
             <h2>{r.titular}</h2>
-            <Link className="btn ghost" href="/painel/historico">← Histórico</Link>
+            <Link className="btn ghost" href={voltaHistorico}>← Histórico</Link>
           </div>
           <p className="muted">
             {dataCurta(r.check_in)} → {dataCurta(r.check_out)} · {noites(r.check_in, r.check_out)} noite(s){r.unidades?.nome ? ` · ${r.unidades.nome}` : ""} · {total} hósp.{r.origem ? ` · ${r.origem}` : ""}

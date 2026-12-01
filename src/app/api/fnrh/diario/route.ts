@@ -15,10 +15,13 @@ export async function GET(req: Request) {
   const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
   const { data: fila } = await db.from("fnrh_envios").select("reserva_id").not("payload", "is", null);
   const ids = (fila ?? []).map((f) => f.reserva_id as string);
-  const { data: reservas } = !ids.length ? { data: [] } : await db.from("reservas").select("id, checkin_em")
-    .in("id", ids).is("fnrh_reserva_id", null).is("cancelada_em", null).is("descartada_em", null).lte("check_in", hoje).neq("fnrh_status", "erro");
+  const { data: candidatas } = !ids.length ? { data: [] } : await db.from("reservas").select("id, checkin_em, fnrh_status, fnrh_erro")
+    .in("id", ids).is("fnrh_reserva_id", null).is("cancelada_em", null).is("descartada_em", null).lte("check_in", hoje);
+  // erro de dados fica para a equipe corrigir; quando o governo só não respondeu a tempo, tenta de novo sozinho
+  const reservas = ((candidatas ?? []) as { id: string; checkin_em: string | null; fnrh_status: string | null; fnrh_erro: string | null }[])
+    .filter((r) => r.fnrh_status !== "erro" || /não respondeu|timeout|tempo esgotado|indispon/i.test(r.fnrh_erro ?? ""));
   let ok = 0, falhas = 0;
-  for (const r of (reservas ?? []) as { id: string; checkin_em: string | null }[]) {
+  for (const r of reservas) {
     const res = await processarEnvio(r.id, r.checkin_em ? new Date(r.checkin_em) : undefined);
     if (res.ok) ok++; else falhas++;
   }

@@ -10,13 +10,21 @@ export const dynamic = "force-dynamic";
 type Hospede = { nome: string | null; cpf: string | null; cidade: string | null; uf: string | null };
 type Estadia = {
   id: string; titular: string; check_in: string; check_out: string; adultos: number; criancas: number; origem: string | null;
-  cancelada_em: string | null; descartada_em?: string | null; checkin_em: string | null; checkout_em: string | null; fnrh_status: string | null;
+  cancelada_em: string | null; descartada_em?: string | null; checkin_em: string | null; checkout_em: string | null; fnrh_status: string | null; fnrh_erro?: string | null;
   unidades: { nome: string } | null;
   hospedes_reserva: { papel: string; hospedes: Hospede | null }[];
 };
 
-const CAMPOS = "id, titular, check_in, check_out, adultos, criancas, origem, cancelada_em, descartada_em, checkin_em, checkout_em, fnrh_status, unidades(nome), hospedes_reserva(papel, hospedes(nome, cpf, cidade, uf))";
+const CAMPOS = "id, titular, check_in, check_out, adultos, criancas, origem, cancelada_em, descartada_em, checkin_em, checkout_em, fnrh_status, fnrh_erro, unidades(nome), hospedes_reserva(papel, hospedes(nome, cpf, cidade, uf))";
 const ano = (iso: string) => iso.slice(0, 4);
+
+/** Ficha com problema no governo: erro de envio, ou aviso que pede ação (não conta o aviso comum de pré-check-in pendente). */
+function temErroFnrh(r: { fnrh_status: string | null; fnrh_erro?: string | null; cancelada_em: string | null; descartada_em?: string | null }) {
+  if (r.cancelada_em || r.descartada_em) return false;
+  if (r.fnrh_status === "erro") return true;
+  const e = r.fnrh_erro ?? "";
+  return !!e && !/^Aviso: enviada como pré-check-in pendente/i.test(e) && !/^Ficha cancelada no governo/i.test(e);
+}
 
 function situacao(r: Estadia): { txt: string; cls: string } {
   if (r.descartada_em) return { txt: "Teste", cls: "link" };
@@ -27,14 +35,19 @@ function situacao(r: Estadia): { txt: string; cls: string } {
   return { txt: "Sem check-in", cls: "link" };
 }
 
-export default async function Historico({ searchParams }: { searchParams: Promise<{ q?: string; de?: string; ate?: string }> }) {
+export default async function Historico({ searchParams }: { searchParams: Promise<{ q?: string; de?: string; ate?: string; erro?: string }> }) {
   const s = await sessaoEquipe({ exigirAssinatura: true });
   const { db } = s;
-  const { q = "", de = "", ate = "" } = await searchParams;
+  const { q = "", de = "", ate = "", erro = "" } = await searchParams;
+  const soErros = erro === "1";
+  const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
   const busca = q.trim().slice(0, 60);
   const data = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
   const desde = data(de), ateData = data(ate);
   const periodo = `${desde ? `&de=${desde}` : ""}${ateData ? `&ate=${ateData}` : ""}`;
+  // filtros atuais, para a ficha voltar exatamente para esta lista
+  const filtros = new URLSearchParams({ ...(busca ? { q: busca } : {}), ...(desde ? { de: desde } : {}), ...(ateData ? { ate: ateData } : {}), ...(soErros ? { erro: "1" } : {}) }).toString();
+  const linkFicha = (id: string) => `/painel/ficha/${id}${filtros ? `?volta=${encodeURIComponent(filtros)}` : ""}`;
 
   // quem bate com a busca: titular da reserva OU qualquer hóspede (nome, CPF ou telefone)
   let ids: string[] | null = null;
@@ -50,12 +63,17 @@ export default async function Historico({ searchParams }: { searchParams: Promis
     ids = [...new Set([...(porTitular ?? []).map((r) => r.id as string), ...viaHospede])];
   }
 
-  let consulta = db.from("reservas").select(CAMPOS).order("check_in", { ascending: false }).limit(150);
+  let consulta = db.from("reservas").select(CAMPOS).order("check_in", { ascending: false }).limit(soErros ? 300 : 150);
+  if (soErros) consulta = consulta.or("fnrh_status.eq.erro,fnrh_erro.not.is.null").is("cancelada_em", null).is("descartada_em", null);
   if (ids) consulta = consulta.in("id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]);
   if (desde) consulta = consulta.gte("check_out", desde);
   if (ateData) consulta = consulta.lte("check_in", ateData);
   const { data: lista, error } = await consulta;
-  const estadias = (lista ?? []) as unknown as Estadia[];
+  const estadias = ((lista ?? []) as unknown as Estadia[]).filter((r) => !soErros || temErroFnrh(r));
+  // quantas fichas com erro existem (para o botão)
+  const { data: candidatas } = await db.from("reservas").select("fnrh_status, fnrh_erro, cancelada_em, descartada_em")
+    .or("fnrh_status.eq.erro,fnrh_erro.not.is.null").is("cancelada_em", null).is("descartada_em", null).limit(500);
+  const totalErros = ((candidatas ?? []) as { fnrh_status: string | null; fnrh_erro: string | null; cancelada_em: string | null; descartada_em: string | null }[]).filter(temErroFnrh).length;
 
   // quantas vezes cada hóspede (pelo CPF) aparece no resultado
   const visitas = new Map<string, number>();
@@ -96,11 +114,17 @@ export default async function Historico({ searchParams }: { searchParams: Promis
               <label htmlFor="ate">até</label>
               <input id="ate" name="ate" type="date" defaultValue={ateData} />
             </div>
+            {soErros && <input type="hidden" name="erro" value="1" />}
             <button className="btn primary" type="submit">Buscar</button>
           </form>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "8px 0" }}>
+            <Link className={`btn mini${desde === hoje && ateData === hoje && !soErros ? " primary" : ""}`} href={`/painel/historico?de=${hoje}&ate=${hoje}`}>Hoje</Link>
+            <Link className={`btn mini${soErros ? " primary" : ""}`} href="/painel/historico?erro=1">Fichas com erro ({totalErros})</Link>
+            {(busca || desde || ateData || soErros) && <Link className="btn mini ghost" href="/painel/historico">Limpar filtros</Link>}
+          </div>
           <p className="muted small">
             {error ? "Não foi possível carregar o histórico agora." :
-              `${estadias.length} estadia(s)${busca ? ` para “${busca}”` : ""}${estadias.length === 150 ? " (mostrando as 150 mais recentes; refine a busca)" : ""}.`}
+              `${estadias.length} ${soErros ? "ficha(s) com erro no governo" : "estadia(s)"}${busca ? ` para “${busca}”` : ""}${estadias.length === 150 ? " (mostrando as 150 mais recentes; refine a busca)" : ""}.`}
           </p>
 
           {estadias.length === 0 && !error && <p className="muted">Nenhuma estadia encontrada.</p>}
@@ -115,7 +139,7 @@ export default async function Historico({ searchParams }: { searchParams: Promis
                   {cabecalhoAno && <h3 className="historico-ano">{cabecalhoAno}</h3>}
                   <div className="historico-item">
                     <div className="historico-topo">
-                      <Link href={`/painel/ficha/${r.id}`}><b>{r.titular}</b></Link>
+                      <Link href={linkFicha(r.id)}><b>{r.titular}</b></Link>
                       <span className={`pill ${st.cls}`}>{st.txt}</span>
                     </div>
                     <span className="muted small">
@@ -139,7 +163,8 @@ export default async function Historico({ searchParams }: { searchParams: Promis
                         })}
                       </ul>
                     )}
-                    <Link className="small" href={`/painel/ficha/${r.id}`}>Abrir ficha →</Link>
+                    {temErroFnrh(r) && <p className="err small" style={{ margin: "4px 0" }}>{r.fnrh_status === "erro" && !r.fnrh_erro ? "Erro no envio ao governo." : (r.fnrh_erro ?? "").slice(0, 220)}</p>}
+                    <Link className="small" href={linkFicha(r.id)}>Abrir ficha →</Link>
                   </div>
                 </li>
               );
