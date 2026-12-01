@@ -239,3 +239,38 @@ export async function importarReservas(_: ResultadoImportacao | null, form: Form
     passadas: form.get("passadas") === "on" || form.get("passadas") === "1",
   });
 }
+
+// ---------- Valor e nº da reserva para a nota fiscal (cards criados à mão) ----------
+
+export type EstadoValorNota = { ok?: boolean; erro?: string; campo?: "valor" | "numero" };
+
+/**
+ * A equipe informa o valor total da estadia (e, se o card não veio do sistema, o nº da reserva) para poder emitir a nota.
+ * Sem nº, o A Chegada cria um ("AC-…"), só para identificar a nota na Digisan.
+ */
+export async function salvarValorNota(_: EstadoValorNota, form: FormData): Promise<EstadoValorNota> {
+  const db = await supabaseEquipe(); // RLS: só reservas da própria pousada
+  const { data: auth } = await db.auth.getUser();
+  if (!auth.user) return { erro: "Sua sessão expirou. Entre de novo." };
+  const id = String(form.get("id") ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { erro: "Reserva inválida. Recarregue a página." };
+  const bruto = String(form.get("valor") ?? "").replace(/[R$\s]/g, "");
+  // aceita 2.580,00 / 2580,00 / 2580.00 / 2580
+  const normal = bruto.includes(",") ? bruto.replace(/\./g, "").replace(",", ".") : bruto;
+  const valor = Number(normal);
+  if (!bruto || !Number.isFinite(valor) || valor <= 0 || valor > 1_000_000) return { erro: "Informe o valor total da estadia, ex.: 2.580,00.", campo: "valor" };
+  const numero = String(form.get("numero") ?? "").trim().slice(0, 40);
+  if (numero && !/^[A-Za-z0-9._\/-]{2,40}$/.test(numero)) return { erro: "Use só letras, números e - . / no nº da reserva.", campo: "numero" };
+
+  const { data: atual } = await db.from("reservas").select("referencia_externa").eq("id", id).maybeSingle();
+  if (!atual) return { erro: "Reserva não encontrada." };
+  const ref = (atual as { referencia_externa: string | null }).referencia_externa;
+  const temNumeroReal = !!ref && !ref.startsWith("PL-");
+  const novoRef = temNumeroReal ? ref : numero || `AC-${id.replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+
+  const { error } = await db.from("reservas").update({ valor_total: Math.round(valor * 100) / 100, referencia_externa: novoRef }).eq("id", id);
+  if (error) return { erro: /duplicate|unique/i.test(error.message) ? "Já existe outra reserva com esse nº. Confira o número." : "Não foi possível salvar. Tente de novo.", campo: error && /duplicate|unique/i.test(error.message) ? "numero" : undefined };
+  revalidatePath("/painel");
+  revalidatePath("/painel/notas");
+  return { ok: true };
+}

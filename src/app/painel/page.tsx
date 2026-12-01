@@ -12,6 +12,7 @@ import { BaixarHospedes, BotoesMensagem, CopiarMensagemCurta, EditarWhatsApp, Fa
 import BotaoAcao from "./BotaoAcao";
 import FiltroLista from "./FiltroLista";
 import CompletarTomador from "./ficha/[id]/CompletarTomador";
+import ValorNota from "./ValorNota";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -155,7 +156,10 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
           <dt>Estadia</dt><dd>{dataCurta(atual.check_in)} a {dataCurta(atual.check_out)} · {noites(atual.check_in, atual.check_out)} noites</dd>
           <dt>Hóspedes</dt><dd>{atual.adultos} adultos{atual.criancas ? ` e ${atual.criancas} criança(s)` : ""}</dd>
           {extra?.referencia_externa && !extra.referencia_externa.startsWith("PL-") && <><dt>Nº da reserva</dt><dd className="mono">{extra.referencia_externa}</dd></>}
-          {extra?.valor_total != null && <><dt>Valor</dt><dd>{reais(extra.valor_total)}{extra.valor_pago != null ? ` · pago ${reais(extra.valor_pago)}` : ""}</dd></>}
+          {extra && <><dt>Valor</dt><dd>
+            {extra.valor_total != null ? <>{reais(extra.valor_total)}{extra.valor_pago != null ? ` · pago ${reais(extra.valor_pago)}` : ""} </> : <span className="muted">Sem valor </span>}
+            <ValorNota reservaId={atual.id} valor={extra.valor_total ?? null} temNumero={!!extra.referencia_externa && !extra.referencia_externa.startsWith("PL-")} />
+          </dd></>}
           <dt>WhatsApp</dt><dd><EditarWhatsApp reservaId={atual.id} telefone={atual.telefone} /></dd>
           {extra && (() => {
             const comCafe = extra.cafe_incluso ?? cafePadrao;
