@@ -125,8 +125,10 @@ export async function reenviarFnrh(form: FormData) {
   if (reserva) {
     const { data } = await db.from("reservas").select("checkin_em").eq("id", reserva.id).maybeSingle();
     await processarEnvio(reserva.id, data?.checkin_em ? new Date(data.checkin_em) : undefined);
+    revalidatePath(`/painel/ficha/${reserva.id}`);
   }
   revalidatePath("/painel");
+  revalidatePath("/painel/historico");
 }
 
 export async function registrarChegada(form: FormData) {

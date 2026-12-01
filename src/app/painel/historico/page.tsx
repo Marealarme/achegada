@@ -3,6 +3,8 @@ import Link from "next/link";
 import { podeConfigurar, sessaoEquipe } from "@/lib/sessao";
 import { cpfMascarado, dataCurta, noites } from "@/lib/util";
 import Cabecalho from "../Cabecalho";
+import BotaoAcao from "../BotaoAcao";
+import { reenviarFnrh } from "../actions";
 
 export const metadata: Metadata = { title: "Histórico" };
 export const dynamic = "force-dynamic";
@@ -10,12 +12,12 @@ export const dynamic = "force-dynamic";
 type Hospede = { nome: string | null; cpf: string | null; cidade: string | null; uf: string | null };
 type Estadia = {
   id: string; titular: string; check_in: string; check_out: string; adultos: number; criancas: number; origem: string | null;
-  cancelada_em: string | null; descartada_em?: string | null; checkin_em: string | null; checkout_em: string | null; fnrh_status: string | null; fnrh_erro?: string | null;
+  cancelada_em: string | null; descartada_em?: string | null; checkin_em: string | null; checkout_em: string | null; fnrh_status: string | null; fnrh_erro?: string | null; fnrh_reserva_id?: string | null;
   unidades: { nome: string } | null;
   hospedes_reserva: { papel: string; hospedes: Hospede | null }[];
 };
 
-const CAMPOS = "id, titular, check_in, check_out, adultos, criancas, origem, cancelada_em, descartada_em, checkin_em, checkout_em, fnrh_status, fnrh_erro, unidades(nome), hospedes_reserva(papel, hospedes(nome, cpf, cidade, uf))";
+const CAMPOS = "id, titular, check_in, check_out, adultos, criancas, origem, cancelada_em, descartada_em, checkin_em, checkout_em, fnrh_status, fnrh_erro, fnrh_reserva_id, unidades(nome), hospedes_reserva(papel, hospedes(nome, cpf, cidade, uf))";
 const ano = (iso: string) => iso.slice(0, 4);
 
 /** Ficha com problema no governo: erro de envio, ou aviso que pede ação (não conta o aviso comum de pré-check-in pendente). */
@@ -164,6 +166,12 @@ export default async function Historico({ searchParams }: { searchParams: Promis
                       </ul>
                     )}
                     {temErroFnrh(r) && <p className="err small" style={{ margin: "4px 0" }}>{r.fnrh_status === "erro" && !r.fnrh_erro ? "Erro no envio ao governo." : (r.fnrh_erro ?? "").slice(0, 220)}</p>}
+                    {temErroFnrh(r) && r.fnrh_status === "erro" && !r.fnrh_reserva_id && (
+                      <form action={reenviarFnrh} style={{ margin: "4px 0" }}>
+                        <input type="hidden" name="id" value={r.id} />
+                        <BotaoAcao className="btn mini primary" aguardando="Enviando ao governo…">Reenviar ao governo</BotaoAcao>
+                      </form>
+                    )}
                     <Link className="small" href={linkFicha(r.id)}>Abrir ficha →</Link>
                   </div>
                 </li>

@@ -7,7 +7,7 @@ import { cpfFormatar, dataCurta, mensagemWhatsApp, noites } from "@/lib/util";
 import Cabecalho from "../../Cabecalho";
 import { BotoesMensagem, EditarWhatsApp } from "../../Componentes";
 import CompletarTomador from "./CompletarTomador";
-import { registrarSaida } from "../../actions";
+import { reenviarFnrh, registrarSaida } from "../../actions";
 import BotaoAcao from "../../BotaoAcao";
 
 export const metadata: Metadata = { title: "Ficha do hóspede" };
@@ -88,6 +88,12 @@ export default async function FichaHospede({ params, searchParams }: { params: P
             <dt>Ficha preenchida</dt><dd>{pre ? dataHora(pre.created_at) : "Ainda não"}</dd>
             <dt>Chegada / saída</dt><dd>{r.checkin_em ? dataHora(r.checkin_em) : "—"} / {r.checkout_em ? dataHora(r.checkout_em) : "—"}</dd>
             <dt>FNRH (governo)</dt><dd>{r.fnrh_status === "enviado" ? (r.checkout_em ? "Registrada, com saída" : "Registrada") : r.fnrh_status === "erro" ? "Com erro" : pre ? "Pronta, aguardando a chegada" : "Não enviada"}
+              {r.fnrh_status === "erro" && !r.fnrh_reserva_id && !r.cancelada_em && !r.descartada_em && (
+                <form action={reenviarFnrh} style={{ display: "inline-block", marginLeft: 8 }}>
+                  <input type="hidden" name="id" value={r.id} />
+                  <BotaoAcao className="btn primary" aguardando="Enviando ao governo…">Reenviar ao governo</BotaoAcao>
+                </form>
+              )}
               {r.fnrh_reserva_id && r.checkin_em && !r.checkout_em && !r.cancelada_em && (
                 <form action={registrarSaida} style={{ display: "inline-block", marginLeft: 8 }}>
                   <input type="hidden" name="id" value={r.id} />
