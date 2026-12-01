@@ -147,9 +147,15 @@ export async function registrarChegada(form: FormData) {
     await checkinReserva(reserva.pousada_id, reserva.fnrh_reserva_id, agora);
     await db.from("reservas").update({ checkin_em: agora.toISOString(), fnrh_erro: null }).eq("id", reserva.id);
   } catch (e) {
-    await db.from("reservas").update({ fnrh_erro: e instanceof ErroFnrh ? `Check-in não registrado: ${e.message}` : "Check-in não registrado." }).eq("id", reserva.id);
+    // o governo responde 400 "… - Check-in realizado" quando o check-in JÁ existe lá (ex.: feito antes): não é erro
+    if (e instanceof ErroFnrh && /check-in realizado/i.test(e.message)) {
+      await db.from("reservas").update({ checkin_em: agora.toISOString(), fnrh_erro: null }).eq("id", reserva.id);
+    } else {
+      await db.from("reservas").update({ fnrh_erro: e instanceof ErroFnrh ? `Check-in não registrado: ${e.message}` : "Check-in não registrado." }).eq("id", reserva.id);
+    }
   }
   revalidatePath("/painel");
+  revalidatePath(`/painel/ficha/${reserva.id}`);
 }
 
 export async function registrarSaida(form: FormData) {
