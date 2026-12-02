@@ -67,3 +67,19 @@ Salve este número nos seus contatos para receber nossas informações da estadi
 }
 
 export const FNRH_HOSPEDE_URL = "https://fnrh.turismo.serpro.gov.br/FNRH_Hospede";
+
+/** Nome amigável do canal da reserva (vem do sistema de reservas: "Airbnb", "Booking.com", "Widget de Reserva", "E-mail (Offline)"…). */
+export function canalLegivel(origem: string | null | undefined): string {
+  const o = (origem ?? "").trim();
+  if (!o) return "";
+  const t = o.toLowerCase();
+  if (t.includes("airbnb")) return "Airbnb";
+  if (t.includes("booking")) return "Booking.com";
+  if (t.includes("expedia")) return "Expedia";
+  if (t.includes("decolar")) return "Decolar";
+  if (t.includes("trip")) return "Trip.com";
+  if (t.includes("widget") || t.includes("site") || t.includes("motor")) return "Direta · site";
+  if (t.includes("whats")) return "Direta · WhatsApp";
+  if (t.includes("offline") || t.includes("e-mail") || t.includes("email") || t.includes("balc")) return "Direta";
+  return o;
+}

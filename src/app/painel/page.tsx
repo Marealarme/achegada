@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import type { Metadata } from "next";
 import { podeConfigurar, sessaoEquipe } from "@/lib/sessao";
 import Cabecalho from "./Cabecalho";
-import { cpfMascarado, dataCurta, mensagemWhatsApp, noites, partesData, primeiroNome } from "@/lib/util";
+import { canalLegivel, cpfMascarado, dataCurta, mensagemWhatsApp, noites, partesData, primeiroNome } from "@/lib/util";
 import { cancelarCard, cancelarFicha, definirCafe, marcarFnrh, reenviarFnrh, registrarChegada, registrarSaida } from "./actions";
 import { fnrhLigada } from "@/lib/fnrh/cliente";
 import { enderecoImportacao } from "@/lib/emailImportacao";
@@ -155,6 +155,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
         <dl className="kv">
           <dt>Estadia</dt><dd>{dataCurta(atual.check_in)} a {dataCurta(atual.check_out)} · {noites(atual.check_in, atual.check_out)} noites</dd>
           <dt>Hóspedes</dt><dd>{atual.adultos} adultos{atual.criancas ? ` e ${atual.criancas} criança(s)` : ""}</dd>
+          {canalLegivel(atual.origem) && <><dt>Canal</dt><dd>{canalLegivel(atual.origem)}{atual.origem && canalLegivel(atual.origem) !== atual.origem ? <span className="muted small"> ({atual.origem})</span> : null}</dd></>}
           {extra?.referencia_externa && !extra.referencia_externa.startsWith("PL-") && <><dt>Nº da reserva</dt><dd className="mono">{extra.referencia_externa}</dd></>}
           {extra && <><dt>Valor</dt><dd>
             {extra.valor_total != null ? <>{reais(extra.valor_total)}{extra.valor_pago != null ? ` · pago ${reais(extra.valor_pago)}` : ""} </> : <span className="muted">Sem valor </span>}
@@ -307,7 +308,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
                       ...(x.hospedes_reserva ?? []).map((h) => `${h.hospedes?.nome ?? ""} ${h.hospedes?.cpf ?? ""}`)].filter(Boolean).join(" ")}>
                     <Link href={aberta ? "/painel" : `/painel?r=${x.id}#r-${x.id}`} className="row" aria-current={aberta} aria-expanded={aberta}>
                       <span className="date"><b>{dt.dia}</b><span>{dt.mes}</span></span>
-                      <span className="who"><b>{x.titular}</b><span>{x.unidades?.nome ?? "—"} · {noites(x.check_in, x.check_out)} noites · {x.adultos + x.criancas} hósp.</span></span>
+                      <span className="who"><b>{x.titular}</b><span>{x.unidades?.nome ?? "—"} · {noites(x.check_in, x.check_out)} noites · {x.adultos + x.criancas} hósp.{canalLegivel(x.origem) ? ` · ${canalLegivel(x.origem)}` : ""}</span></span>
                       <span className={`pill ${st.cls}`}>{st.txt}{erroFicha ? " · erro FNRH" : ""}</span>
                     </Link>
                     {!aberta && (!x.pre || x.telefone) && (
