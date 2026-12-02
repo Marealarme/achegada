@@ -289,7 +289,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
       )}
       <div className="desk unica">
         <section className="panel" aria-label="Chegadas">
-          <div className="panel-head"><h2>Próximas chegadas</h2><div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><FilaWhatsApp itens={fila} /><Link className="btn ghost" href="/painel/sem-whatsapp">Sem WhatsApp</Link>{podeConfigurar(sessao) && <BaixarHospedes />}<ImportarReservas porEmail={porEmail} /><NovaReserva unidades={unidades ?? []} cafePadrao={cafePadrao} /></div></div>
+          <div className="panel-head"><h2>Próximas chegadas</h2><div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><FilaWhatsApp itens={fila} /><Link className="btn ghost" href="/painel/sem-whatsapp">Sem WhatsApp</Link><Link className="btn ghost" href="/painel/sem-cpf">Falta CPF (nota)</Link>{podeConfigurar(sessao) && <BaixarHospedes />}<ImportarReservas porEmail={porEmail} /><NovaReserva unidades={unidades ?? []} cafePadrao={cafePadrao} /></div></div>
           {reservas.length === 0 ? (
             <p className="empty">Nenhuma reserva ainda. Use “Importar reservas” para subir a planilha com as próximas reservas, ou “+ Nova reserva” para criar uma.</p>
           ) : (
