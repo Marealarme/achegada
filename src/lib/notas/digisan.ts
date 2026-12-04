@@ -64,6 +64,13 @@ function agoraBrasilia(): string {
   return new Date(Date.now() - 2 * 60_000 - 3 * 3600_000).toISOString().slice(0, 19); // Brasil sem horário de verão: UTC−3
 }
 
+/** Padrão nacional (E0928): grupo "imóvel" só nos subitens de construção abaixo ou com indicador de operação com imóvel. */
+const SUBITENS_IMOVEL = ["070201", "070202", "070401", "070501", "070502", "070601", "070602", "070701", "070801", "071701", "071901"];
+const INDOP_IMOVEL = ["020101", "020201", "020301"];
+export function imovelPermitido(cTribNac: string, indOp: string): boolean {
+  return SUBITENS_IMOVEL.includes(cTribNac.replace(/\D/g, "")) || INDOP_IMOVEL.includes(indOp.replace(/\D/g, ""));
+}
+
 /** Competência = check-out; se o check-out ainda não chegou, hoje (o padrão nacional recusa competência futura). */
 function competenciaAte(checkOut: string): string {
   const hoje = agoraBrasilia().slice(0, 10);
@@ -81,6 +88,12 @@ export function montarNfse(l: LinhaNota, cfg: NfseConfig, cidadeTomador?: string
   const servicoFixo: Record<string, unknown> = { ...cfg.servico };
   // sem o campo, a Digisan completa com a alíquota do cadastro dela (5%) e a Receita recusa; com 0 ela não informa
   if (semAliquota) Object.assign(servicoFixo, { aliquotaIss: 0, valorIss: 0, baseCalculo: 0 });
+  // grupo "imóvel" só é aceito em serviço de construção (07.xx) ou operação com imóvel (E0928); hospedagem 090101 não leva
+  const ibs = servicoFixo.ibscbs as Record<string, unknown> | undefined;
+  if (ibs?.imovel && !imovelPermitido(String(servicoFixo.itemListaServicoLC116 ?? ""), String(ibs.codigoIndicadorOperacao ?? ""))) {
+    const { imovel: _fora, ...resto } = ibs; void _fora;
+    servicoFixo.ibscbs = resto;
+  }
   const tomador: Record<string, unknown> = {
     nome: h.nome,
     tipoPessoa: digitos(h.cpf).length === 14 ? "JURIDICA" : "FISICA",

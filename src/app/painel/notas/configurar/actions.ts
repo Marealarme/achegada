@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { sessaoEquipe, temNotas } from "@/lib/sessao";
 import { supabaseServico } from "@/lib/supabase";
 import { cifrar, criptoDisponivel } from "@/lib/cripto";
-import { enviarCertificado, mensagemErro, salvarEmpresa, verWebhook, type NfseConfig } from "@/lib/notas/digisan";
+import { enviarCertificado, imovelPermitido, mensagemErro, salvarEmpresa, verWebhook, type NfseConfig } from "@/lib/notas/digisan";
 import { chaveDigisan } from "@/lib/notas/chave";
 import { NOTAS_INCLUSAS } from "@/lib/assinatura";
 
@@ -42,7 +42,8 @@ export async function salvarConfigNfse(_: string, f: FormData): Promise<string> 
     cep: dig(f, "im_cep"), uf: txt(f, "im_uf", 2).toUpperCase(), logradouro: txt(f, "im_log", 120), numero: txt(f, "im_num", 20),
     bairro: txt(f, "im_bairro", 80), cidade: txt(f, "im_cidade", 80), insc: txt(f, "im_insc", 40),
   };
-  const temImovel = !!(im.cep || im.logradouro);
+  // só guarda o imóvel quando o padrão nacional aceita (E0928: hospedagem 090101 não leva esse grupo)
+  const temImovel = !!(im.cep || im.logradouro) && imovelPermitido(item, indOp);
   const gateway = !f.has("limite");
   const limite = gateway ? NOTAS_INCLUSAS : Number(txt(f, "limite", 5)), ciclo = gateway ? 1 : Number(txt(f, "ciclo", 2));
 
