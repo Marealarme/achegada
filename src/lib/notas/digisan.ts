@@ -71,6 +71,11 @@ export function imovelPermitido(cTribNac: string, indOp: string): boolean {
   return SUBITENS_IMOVEL.includes(cTribNac.replace(/\D/g, "")) || INDOP_IMOVEL.includes(indOp.replace(/\D/g, ""));
 }
 
+/** Padrão nacional (E0904): o tipo de operação (tpOper) só pode ir nos serviços 25.05, 15.09, 17.12 e 10.05. */
+export function tipoOperacaoPermitido(cTribNac: string): boolean {
+  return ["2505", "1509", "1712", "1005"].includes(cTribNac.replace(/\D/g, "").slice(0, 4));
+}
+
 /** Competência = check-out; se o check-out ainda não chegou, hoje (o padrão nacional recusa competência futura). */
 function competenciaAte(checkOut: string): string {
   const hoje = agoraBrasilia().slice(0, 10);
@@ -90,9 +95,13 @@ export function montarNfse(l: LinhaNota, cfg: NfseConfig, cidadeTomador?: string
   if (semAliquota) Object.assign(servicoFixo, { aliquotaIss: 0, valorIss: 0, baseCalculo: 0 });
   // grupo "imóvel" só é aceito em serviço de construção (07.xx) ou operação com imóvel (E0928); hospedagem 090101 não leva
   const ibs = servicoFixo.ibscbs as Record<string, unknown> | undefined;
-  if (ibs?.imovel && !imovelPermitido(String(servicoFixo.itemListaServicoLC116 ?? ""), String(ibs.codigoIndicadorOperacao ?? ""))) {
-    const { imovel: _fora, ...resto } = ibs; void _fora;
-    servicoFixo.ibscbs = resto;
+  if (ibs) {
+    const item = String(servicoFixo.itemListaServicoLC116 ?? "");
+    const limpo: Record<string, unknown> = { ...ibs };
+    if (limpo.imovel && !imovelPermitido(item, String(ibs.codigoIndicadorOperacao ?? ""))) delete limpo.imovel;
+    // tpOper só vale para compra governamental ou serviços 25.05, 15.09, 17.12 e 10.05 (E0904); hospedagem não leva
+    if (limpo.tipoOperacao !== undefined && !tipoOperacaoPermitido(item)) delete limpo.tipoOperacao;
+    servicoFixo.ibscbs = limpo;
   }
   const tomador: Record<string, unknown> = {
     nome: h.nome,

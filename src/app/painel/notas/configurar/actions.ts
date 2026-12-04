@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { sessaoEquipe, temNotas } from "@/lib/sessao";
 import { supabaseServico } from "@/lib/supabase";
 import { cifrar, criptoDisponivel } from "@/lib/cripto";
-import { enviarCertificado, imovelPermitido, mensagemErro, salvarEmpresa, verWebhook, type NfseConfig } from "@/lib/notas/digisan";
+import { enviarCertificado, imovelPermitido, tipoOperacaoPermitido, mensagemErro, salvarEmpresa, verWebhook, type NfseConfig } from "@/lib/notas/digisan";
 import { chaveDigisan } from "@/lib/notas/chave";
 import { NOTAS_INCLUSAS } from "@/lib/assinatura";
 
@@ -87,7 +87,7 @@ export async function salvarConfigNfse(_: string, f: FormData): Promise<string> 
     issRetido: servicoAntes.issRetido ?? false,
     aliquotaIss: Math.round(aliquota * 10000) / 10000,
     ibscbs: {
-      ...((servicoAntes.ibscbs as object) ?? {}), cst, codigoClassificacaoTributaria: cClass, codigoIndicadorOperacao: indOp, tipoOperacao: "1",
+      ...((servicoAntes.ibscbs as object) ?? {}), cst, codigoClassificacaoTributaria: cClass, codigoIndicadorOperacao: indOp, tipoOperacao: tipoOperacaoPermitido(item) ? "1" : undefined,
       imovel: temImovel ? {
         ...(im.insc ? { inscricaoImobiliaria: im.insc } : {}),
         endereco: { cep: im.cep, uf: im.uf, logradouro: im.logradouro, numero: im.numero, bairro: im.bairro, municipio: { codigoIbge: ibge, nome: im.cidade }, pais: { nome: "Brasil", sigla: "BR", bacen: "1058" } },
