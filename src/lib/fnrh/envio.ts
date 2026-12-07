@@ -55,11 +55,19 @@ function normalizar(p: PayloadHospedagem, reservaId: string): PayloadHospedagem 
   return { reserva: { ...p.reserva, numero_reserva: numeroReserva(reservaId) }, dados_hospede: p.dados_hospede };
 }
 
+/**
+ * Data/hora no formato que o governo lê nos campos da ficha: horário de Brasília com o fuso (-03:00).
+ * Em UTC ("…Z") o governo lia como hora local e recusava "data de checkin não pode ser superior à data atual".
+ */
+function horaBrasilia(d: Date): string {
+  return new Date(d.getTime() - 3 * 3600e3).toISOString().slice(0, 19) + "-03:00";
+}
+
 const ehRecusa = (e: unknown): e is ErroFnrh => e instanceof ErroFnrh && e.status === 400;
 
 /** Hóspede que chegou: CHECKIN_REALIZADO com data/hora e motivo/transporte (a única situação em que o governo aceita os dois). */
 function comoCheckin(p: PayloadHospedagem, chegada: Date): PayloadHospedagem {
-  return { ...p, dados_hospede: (p.dados_hospede as Record<string, unknown>[]).map((h) => ({ ...h, situacao_hospede: "CHECKIN_REALIZADO", check_in_em: chegada.toISOString(), check_out_em: "" })) };
+  return { ...p, dados_hospede: (p.dados_hospede as Record<string, unknown>[]).map((h) => ({ ...h, situacao_hospede: "CHECKIN_REALIZADO", check_in_em: horaBrasilia(chegada), check_out_em: "" })) };
 }
 
 /** Pré-check-in pendente: o governo recusa motivo/transporte nesta situação, então vão vazios. */
@@ -105,7 +113,7 @@ async function registrarMenoresDepois(pousadaId: string, pacote: PayloadHospedag
       await adicionarHospede(pousadaId, id, {
         pessoa_id: pessoaId, is_principal: false, responsavel_id: titular.hospedeId, checkout_em: null,
         ...(chegada
-          ? { situacao_hospede_id: "CHECKIN_REALIZADO", checkin_em: chegada.toISOString(), fnrh: m.dados_ficha ?? { motivo_viagem_id: "", meio_transporte_id: "" } }
+          ? { situacao_hospede_id: "CHECKIN_REALIZADO", checkin_em: horaBrasilia(chegada), fnrh: m.dados_ficha ?? { motivo_viagem_id: "", meio_transporte_id: "" } }
           : { situacao_hospede_id: "PRECHECKIN_PENDENTE", checkin_em: null, fnrh: { motivo_viagem_id: "", meio_transporte_id: "" } }),
       });
     }
