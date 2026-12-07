@@ -59,6 +59,8 @@ export async function salvarConfigNfse(_: string, f: FormData): Promise<string> 
   if ((imovelObrigatorio || temImovel) && (im.cep.length !== 8 || im.uf.length !== 2 || !im.logradouro || !im.numero || !im.bairro || !im.cidade))
     return "Preencha o endereço do imóvel (CEP com 8 números, UF, rua, número, bairro e cidade): o indicador de operação informado é de imóvel e o padrão nacional exige.";
   if (cst.length !== 3 || cClass.length !== 6 || indOp.length !== 6) return "Informe a classificação do IBS/CBS: CST (3 números), classificação tributária (6) e indicador de operação (6).";
+  // a classificação tributária sempre começa com o CST (ex.: CST 200 → 200xxx); senão o sistema nacional recusa (E0959)
+  if (!cClass.startsWith(cst)) return `A classificação tributária (${cClass}) não combina com o CST ${cst}: ela precisa começar com ${cst} (ex.: ${cst}001). Confira o par com o contador.`;
   if (!(limite >= 1 && limite <= 100000)) return "Informe quantas notas por mês o plano da Digisan permite.";
   if (!(ciclo >= 1 && ciclo <= 28)) return "Informe o dia (1 a 28) em que o período do plano da Digisan vira.";
 
