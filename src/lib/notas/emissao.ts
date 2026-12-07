@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { dicaRecusa } from "./dicas";
 import { consultarNfse, emitirNfse, mensagemErro, montarNfse, procurarPorIdExterno, statusDoApp, type NfseConfig } from "./digisan";
 import type { LinhaNota } from "./linhas";
 
@@ -34,7 +35,7 @@ export async function aplicarRetorno(db: SupabaseClient, notaId: string, dto: Re
   const agora = new Date().toISOString();
   const msg = cancelamentoRecusado
     ? `Cancelamento recusado: ${String(canc.mensagemRejeicao ?? dto.mensagem ?? "sem motivo informado")}`
-    : status === "rejeitada" ? String(dto.mensagemRejeicao ?? dto.mensagem ?? "Rejeitada pela prefeitura")
+    : status === "rejeitada" ? dicaRecusa(String(dto.mensagemRejeicao ?? dto.mensagem ?? "Rejeitada pela prefeitura")).slice(0, 1000)
     : status === "processando" && dto.status ? `Situação na Digisan: ${String(dto.status)}`
     : null;
   await db.from("notas_fiscais").update({
@@ -86,8 +87,9 @@ export async function emitirReserva(db: SupabaseClient, pousadaId: string, cfg: 
   }
   if (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429) {
     // recusada na validação: nenhuma nota foi criada na Digisan; libera para tentar de novo depois de corrigir
-    await db.from("notas_fiscais").update({ status: "rejeitada", mensagem: mensagemErro(r), atualizada_em: new Date().toISOString() }).eq("id", nota.id);
-    return { ok: false, mensagem: `${l.titular}: ${mensagemErro(r)}` };
+    const motivo = dicaRecusa(mensagemErro(r));
+    await db.from("notas_fiscais").update({ status: "rejeitada", mensagem: motivo.slice(0, 1000), atualizada_em: new Date().toISOString() }).eq("id", nota.id);
+    return { ok: false, mensagem: `${l.titular}: ${motivo}` };
   }
   // resposta perdida ou Digisan fora do ar: pode ou não ter criado a nota → conferir antes de qualquer reenvio
   await db.from("notas_fiscais").update({ status: "verificar", mensagem: mensagemErro(r), atualizada_em: new Date().toISOString() }).eq("id", nota.id);

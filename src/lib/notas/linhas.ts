@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { noites } from "@/lib/util";
+import { cnpjValido, cpfValido, noites, somenteDigitos } from "@/lib/util";
 
 // Linhas do relatório "Notas fiscais": uma por reserva com CHECK-OUT no período, sem canceladas e sem fichas de teste.
 // Usado pela planilha Excel e pela tela de emissão de NFS-e — as duas mostram exatamente as mesmas reservas e pendências.
@@ -52,7 +52,11 @@ export function montarLinha(r: Res): LinhaNota {
   const pendencias = [
     !numeroReserva(r.referencia_externa) ? "sem reserva" : "",
     !h || (!h.cpf && !h.passaporte) ? "sem CPF" : "",
-    !h || (!estrangeiro && (!h.cep || !h.logradouro)) ? "sem endereço" : "",
+    // documento conferido antes de ir à prefeitura: CPF (11) ou CNPJ (14) com dígitos válidos; estrangeiro precisa de passaporte
+    h && !estrangeiro && h.cpf && !(cpfValido(h.cpf) || cnpjValido(h.cpf)) ? "CPF inválido" : "",
+    h && estrangeiro && !h.passaporte ? "sem passaporte" : "",
+    // endereço completo (o padrão nacional recusa sem número, bairro, UF ou código IBGE da cidade)
+    !h || (!estrangeiro && (somenteDigitos(h.cep).length !== 8 || !h.logradouro || !h.numero || !h.bairro || (h.uf ?? "").length !== 2 || String(h.cidade_ibge ?? "").replace(/\D/g, "").length !== 7)) ? "sem endereço" : "",
     total == null || total === 0 ? "sem valor" : "",
   ].filter(Boolean);
   return {

@@ -24,7 +24,15 @@ export async function completarTomador(_: EstadoTomador, f: FormData): Promise<E
   const cep = somenteDigitos(txt(f, "cep", 12));
   const logradouro = txt(f, "logradouro"), numero = txt(f, "numero", 20), complemento = txt(f, "complemento", 60);
   const bairro = txt(f, "bairro", 80), cidade = txt(f, "cidade", 80), uf = txt(f, "uf", 2).toUpperCase();
-  const ibge = Number(somenteDigitos(txt(f, "cidade_ibge", 7))) || null;
+  let ibge = Number(somenteDigitos(txt(f, "cidade_ibge", 7))) || null;
+  // o navegador não achou o código IBGE (busca do CEP falhou): o servidor procura pelo CEP
+  if (!ibge && somenteDigitos(txt(f, "cep", 12)).length === 8) {
+    try {
+      const r = await fetch(`https://viacep.com.br/ws/${somenteDigitos(txt(f, "cep", 12))}/json/`, { signal: AbortSignal.timeout(6000), cache: "no-store" });
+      const d = (await r.json()) as { ibge?: string; erro?: boolean };
+      if (!d.erro && /^\d{7}$/.test(d.ibge ?? "")) ibge = Number(d.ibge);
+    } catch { /* sem resposta: a nota fica com a pendência de endereço */ }
+  }
   const email = txt(f, "email", 120);
 
   if (nome.length < 3) return { erro: pj ? "Informe a razão social da empresa." : "Informe o nome completo do titular.", campo: "nome" };
@@ -34,6 +42,7 @@ export async function completarTomador(_: EstadoTomador, f: FormData): Promise<E
   if (!numero) return { erro: "Informe o número (ou S/N).", campo: "numero" };
   if (!bairro) return { erro: "Informe o bairro.", campo: "bairro" };
   if (!cidade || uf.length !== 2) return { erro: "Informe a cidade e a UF (ex.: SP).", campo: "cidade" };
+  if (!ibge) return { erro: "Não achei a cidade desse CEP. Confira o CEP (8 números).", campo: "cep" };
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { erro: "E-mail inválido (pode deixar em branco).", campo: "email" };
 
   // confere pela sessão (RLS) que a reserva é desta pousada; a gravação usa a chave de serviço (a equipe só lê hóspedes)
