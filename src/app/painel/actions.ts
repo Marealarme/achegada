@@ -31,7 +31,7 @@ export async function criarReserva(_: string, form: FormData): Promise<string> {
   if (titular.length < 3) return "Informe o nome do titular.";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(checkIn) || !/^\d{4}-\d{2}-\d{2}$/.test(checkOut) || checkOut <= checkIn)
     return "A data de check-out precisa ser depois do check-in.";
-  if (!(adultos >= 1 && adultos <= 12) || !(criancas >= 0 && criancas <= 12)) return "Confira o número de hóspedes.";
+  if (!(adultos >= 1 && adultos <= 200) || !(criancas >= 0 && criancas <= 200)) return "Confira o número de hóspedes.";
 
   const { data, error } = await db
     .from("reservas")

@@ -51,7 +51,7 @@ export default function CheckinFlow(p: Props) {
   const [enviando, iniciar] = useTransition();
 
   const [pessoas, setPessoas] = useState<Pessoa[]>(() =>
-    Array.from({ length: p.adultos + p.criancas }, (_, i) => novaPessoa(i === 0 && !p.titular.startsWith("Família") ? p.titular : ""))
+    Array.from({ length: Math.min(12, p.adultos + p.criancas) }, (_, i) => novaPessoa(i === 0 && !p.titular.startsWith("Família") ? p.titular : ""))
   );
   const [end, setEnd] = useState<Endereco>({
     email: "", telefone: p.telefone ?? "", paisResidencia: "BR",

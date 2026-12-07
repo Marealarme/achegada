@@ -30,8 +30,8 @@ export function NovaReserva({ unidades, cafePadrao = true }: { unidades: Unidade
         <div className="field"><label htmlFor="check_out">Check-out</label><input id="check_out" name="check_out" type="date" required /></div>
       </div>
       <div className="grid2">
-        <div className="field"><label htmlFor="adultos">Adultos</label><input id="adultos" name="adultos" type="number" min={1} max={12} defaultValue={2} /></div>
-        <div className="field"><label htmlFor="criancas">Crianças</label><input id="criancas" name="criancas" type="number" min={0} max={12} defaultValue={0} /></div>
+        <div className="field"><label htmlFor="adultos">Adultos</label><input id="adultos" name="adultos" type="number" min={1} max={200} defaultValue={2} /></div>
+        <div className="field"><label htmlFor="criancas">Crianças</label><input id="criancas" name="criancas" type="number" min={0} max={200} defaultValue={0} /></div>
       </div>
       <div className="field"><label htmlFor="cafe">Café da manhã</label>
         <select id="cafe" name="cafe" defaultValue={cafePadrao ? "sim" : "nao"}>
