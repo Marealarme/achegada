@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { chamarStays, ErroStays, normalizarDominio } from "@/lib/stays/cliente";
+import { sincronizarStays } from "@/lib/stays/sincronizar";
 import { sessaoEquipe, podeConfigurar } from "@/lib/sessao";
 import { supabaseServico } from "@/lib/supabase";
 import { cifrar, criptoDisponivel } from "@/lib/cripto";
@@ -138,4 +140,50 @@ export async function salvarPerguntas(_: string, f: FormData): Promise<string> {
   if (error) return /perguntas_extras/.test(error.message) ? "O banco ainda não tem as perguntas (migração 0016). Fale com o suporte." : "Não foi possível salvar. Tente de novo.";
   revalidatePath("/painel/config");
   return `Salvo: ${lista.length} pergunta(s).${descartadas > 0 ? ` ${descartadas} ficou(aram) de fora (sem texto, ou escolha com menos de 2 opções).` : ""}`;
+}
+
+// ---------- Integração com a Stays ----------
+
+/** Salva e testa as credenciais da API da Stays (o secret fica criptografado). Já faz a primeira importação. */
+export async function salvarStays(_: string, f: FormData): Promise<string> {
+  const s = await sessaoEquipe();
+  if (!podeConfigurar(s)) return SEM_PERMISSAO;
+  if (!criptoDisponivel()) return "O servidor ainda não tem a chave de criptografia (CRIPTO_CHAVE). Fale com o suporte.";
+  const dominio = normalizarDominio(txt(f, "stays_dominio", 200));
+  const clientId = txt(f, "stays_client_id", 200);
+  const secret = String(f.get("stays_secret") ?? "").trim().slice(0, 300);
+  if (!dominio) return "Informe o endereço do seu sistema Stays, ex.: suapousada.stays.com.br.";
+  if (!clientId || !secret) return "Informe o client_id e o client_secret que o suporte da Stays enviou.";
+  const cred = { dominio, clientId, secret };
+  try {
+    await chamarStays<unknown[]>(cred, `/booking/reservations?from=${new Date().toISOString().slice(0, 10)}&to=${new Date().toISOString().slice(0, 10)}&dateType=included&limit=1`);
+  } catch (e) {
+    return e instanceof ErroStays ? e.message : "Não foi possível testar a conexão com a Stays.";
+  }
+  const db = supabaseServico();
+  const { error } = await db.from("pousada_segredos").upsert({
+    pousada_id: s.pousada.id, stays_dominio: dominio, stays_client_id: clientId, stays_secret_cripto: cifrar(secret), updated_at: new Date().toISOString(),
+  });
+  if (error) return "Não foi possível salvar. Confira se a migração 0019 foi rodada.";
+  const r = await sincronizarStays(db, s.pousada.id, s.userId, cred);
+  revalidatePath("/painel", "layout");
+  return `Salvo: Stays conectada. ${r.mensagem}`;
+}
+
+/** Importa agora (além da automática de 30 em 30 minutos). */
+export async function importarStaysAgora(_: string): Promise<string> {
+  const s = await sessaoEquipe();
+  if (!podeConfigurar(s)) return SEM_PERMISSAO;
+  const r = await sincronizarStays(supabaseServico(), s.pousada.id, s.userId);
+  revalidatePath("/painel", "layout");
+  return r.ok ? `Salvo: ${r.mensagem}` : r.mensagem;
+}
+
+/** Desliga a integração (apaga as credenciais; as reservas já importadas ficam). */
+export async function desconectarStays(_: string): Promise<string> {
+  const s = await sessaoEquipe();
+  if (!podeConfigurar(s)) return SEM_PERMISSAO;
+  await supabaseServico().from("pousada_segredos").update({ stays_dominio: null, stays_client_id: null, stays_secret_cripto: null, stays_ultima_sinc: null }).eq("pousada_id", s.pousada.id);
+  revalidatePath("/painel/config");
+  return "Salvo: Stays desconectada. As reservas já importadas continuam no painel.";
 }

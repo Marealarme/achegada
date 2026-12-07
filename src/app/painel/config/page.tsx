@@ -6,7 +6,7 @@ import Cabecalho from "../Cabecalho";
 import Form from "./Form";
 import CampoCidade from "../../CampoCidade";
 import BotaoAcao from "../BotaoAcao";
-import { adicionarChale, adicionarMembro, enviarLogo, removerChale, removerMembro, salvarDados, salvarFnrh, salvarPerguntas } from "./actions";
+import { adicionarChale, adicionarMembro, desconectarStays, enviarLogo, importarStaysAgora, removerChale, removerMembro, salvarDados, salvarFnrh, salvarPerguntas, salvarStays } from "./actions";
 import Perguntas from "./Perguntas";
 import { normalizarPerguntas } from "@/lib/perguntas";
 
@@ -25,6 +25,10 @@ export default async function Config() {
     db.from("perfis").select("user_id, nome, papel").eq("pousada_id", s.pousada.id).order("nome"),
     db.from("pousada_segredos").select("fnrh_usuario, fnrh_ambiente, updated_at").eq("pousada_id", s.pousada.id).maybeSingle(),
   ]);
+  // integração Stays (migração 0019; sem as colunas, a seção mostra só o formulário)
+  const { data: st } = await db.from("pousada_segredos").select("stays_dominio, stays_client_id, stays_ultima_sinc").eq("pousada_id", s.pousada.id).maybeSingle();
+  const stays = (st ?? null) as { stays_dominio: string | null; stays_client_id: string | null; stays_ultima_sinc: { em: string; ok: boolean; mensagem: string } | null } | null;
+  const quando = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   const v = (k: string) => (p?.[k] ?? "") as string;
   const usaVariaveis = !seg?.fnrh_usuario && p?.slug === (process.env.FNRH_POUSADA_PILOTO ?? "lua") && !!process.env.FNRH_USUARIO;
 
@@ -122,6 +126,40 @@ export default async function Config() {
               </div>
             </div>
             <p className="muted small">A chave e o CPF ficam guardados criptografados e não aparecem mais na tela.</p>
+          </Form>
+        </section>
+
+        <section className="panel">
+          <h2>Sistema de reservas: Stays</h2>
+          <p className="muted small">Se a pousada usa a Stays, o A Chegada puxa as reservas sozinho a cada 30 minutos (de ontem até 60 dias à frente), com nome, telefone e e-mail do hóspede. Não precisa mais importar planilha.</p>
+          <details>
+            <summary>Como conseguir o acesso à API da Stays</summary>
+            <ol className="small">
+              <li>Peça ao suporte da Stays as credenciais da <b>API externa</b> (client_id e client_secret) para o A Chegada.</li>
+              <li>Anote o endereço do seu sistema Stays, o que aparece no navegador (ex.: <span className="mono">suapousada.stays.com.br</span>).</li>
+              <li>Preencha abaixo e clique em “Conectar e importar”. O A Chegada testa o acesso e já traz as reservas.</li>
+            </ol>
+          </details>
+          {stays?.stays_dominio ? (
+            <>
+              <p className="ok">Conectada a <span className="mono">{stays.stays_dominio}</span>.{stays.stays_ultima_sinc ? ` Última importação: ${quando(stays.stays_ultima_sinc.em)}.` : ""}</p>
+              {stays.stays_ultima_sinc && <p className={stays.stays_ultima_sinc.ok ? "muted small" : "err small"}>{stays.stays_ultima_sinc.mensagem}</p>}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <Form action={importarStaysAgora} botao="Importar agora"><></></Form>
+                <Form action={desconectarStays} botao="Desconectar a Stays"><></></Form>
+              </div>
+              <p className="muted small">Para trocar as credenciais, preencha de novo abaixo.</p>
+            </>
+          ) : (
+            <p className="muted small">Ainda não conectada.</p>
+          )}
+          <Form action={salvarStays} botao="Conectar e importar">
+            <div className="field"><label htmlFor="stays_dominio">Endereço do sistema Stays</label><input id="stays_dominio" name="stays_dominio" type="text" placeholder="suapousada.stays.com.br" defaultValue={stays?.stays_dominio ?? ""} autoComplete="off" /></div>
+            <div className="grid2">
+              <div className="field"><label htmlFor="stays_client_id">client_id</label><input id="stays_client_id" name="stays_client_id" type="text" autoComplete="off" /></div>
+              <div className="field"><label htmlFor="stays_secret">client_secret</label><input id="stays_secret" name="stays_secret" type="password" autoComplete="new-password" /></div>
+            </div>
+            <p className="muted small">O client_secret fica guardado criptografado e não aparece mais na tela.</p>
           </Form>
         </section>
 

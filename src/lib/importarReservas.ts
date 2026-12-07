@@ -2,7 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { supabaseServico } from "@/lib/supabase";
-import { ehOta } from "@/lib/hotellink";
+import { ehOta, type ReservaHL } from "@/lib/hotellink";
 import { lerPlanilhaReservas, type Indices, type MapaSalvo, type PedidoMapeamento } from "@/lib/importacao";
 import { cancelarReserva, ErroFnrh } from "@/lib/fnrh/cliente";
 import { paresUnicos, pessoaDoCard } from "@/lib/vinculo";
@@ -35,7 +35,23 @@ export async function aplicarImportacao(pousadaId: string, autorId: string | nul
     const outros = mapas.filter((m) => m.assinatura !== leitura.mapaNovo!.assinatura);
     await db.from("pousadas").update({ mapas_planilha: [leitura.mapaNovo, ...outros].slice(0, 10) }).eq("id", pousadaId);
   }
-  const usouLigacao = leitura.fonte === "ligacao";
+  return aplicarReservas(pousadaId, autorId, reservas, { passadas: opcoes.passadas }, {
+    avisos, ligacaoSalva: leitura.fonte === "ligacao",
+    aviso: leitura.mapaNovo && semMapas ? " (ligação de colunas não ficou salva: rode a migração 0008 no Supabase)" : "",
+  });
+}
+
+/**
+ * Grava uma lista de reservas na pousada (mesma regra para a planilha, o e-mail e a Stays): não duplica (nº da reserva),
+ * atualiza o que mudou, cancela o que foi cancelado, não mexe em quem já fez o check-in online.
+ */
+export async function aplicarReservas(
+  pousadaId: string, autorId: string | null, reservas: ReservaHL[], opcoes: { passadas?: boolean } = {},
+  extra: { avisos?: string[]; aviso?: string; ligacaoSalva?: boolean; fonte?: string } = {},
+): Promise<ResultadoImportacao> {
+  const db = supabaseServico();
+  const { avisos } = extra;
+  const usouLigacao = !!extra.ligacaoSalva;
   const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
 
   // chalés: casa pelo nome; cria os que ainda não existem (nomes como vieram na planilha)
@@ -186,10 +202,10 @@ export async function aplicarImportacao(pousadaId: string, autorId: string | nul
   if (passadasCriadas) partes.push(`${passadasCriadas} estadia(s) já encerrada(s) trazida(s) para as notas fiscais`);
   if (valoresPassados) partes.push(`valor completado em ${valoresPassados} estadia(s) que já terminaram`);
   if (ignoradas.length) partes.push(`${ignoradas.length} ignorada(s)`);
-  const aviso = leitura.mapaNovo && semMapas ? " (ligação de colunas não ficou salva: rode a migração 0008 no Supabase)" : "";
+  const aviso = extra.aviso ?? "";
   // período coberto pela planilha: ajuda a perceber quando o arquivo veio filtrado (ex.: só check-outs de um mês)
   const br = (d: string) => d.split("-").reverse().join("/");
   const entradas = reservas.map((r) => r.checkIn).sort(), saidas = reservas.map((r) => r.checkOut).sort();
-  const periodo = reservas.length ? ` A planilha tinha ${reservas.length} reserva(s), com check-in de ${br(entradas[0])} a ${br(entradas[entradas.length - 1])} e check-out até ${br(saidas[saidas.length - 1])}. Se faltou alguém, confira o filtro de datas usado ao exportar do sistema de reservas.` : "";
+  const periodo = reservas.length ? ` ${extra.fonte ?? "A planilha"} tinha ${reservas.length} reserva(s), com check-in de ${br(entradas[0])} a ${br(entradas[entradas.length - 1])} e check-out até ${br(saidas[saidas.length - 1])}.${extra.fonte ? "" : " Se faltou alguém, confira o filtro de datas usado ao exportar do sistema de reservas."}` : "";
   return { ok: true, mensagem: `Importação concluída: ${partes.join(", ")}.${aviso}${periodo}`, detalhes: ignoradas, ligacaoSalva: usouLigacao };
 }

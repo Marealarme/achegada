@@ -1,4 +1,7 @@
 {
   "regions": ["gru1"],
-  "crons": [{ "path": "/api/fnrh/diario", "schedule": "30 2 * * *" }]
+  "crons": [
+    { "path": "/api/fnrh/diario", "schedule": "30 2 * * *" },
+    { "path": "/api/stays/sincronizar", "schedule": "*/30 * * * *" }
+  ]
 }
