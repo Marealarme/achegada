@@ -1,6 +1,7 @@
 // O que fazer em cada recusa conhecida do padrão nacional / Digisan. A mensagem original continua junto,
 // e a dica diz em português simples onde corrigir. Cada código aqui já aconteceu em alguma pousada.
 const DICAS: [RegExp, string][] = [
+  [/E0175/, "Empresa do Simples Nacional não pode ter regime especial de ISS. Em Configurar → Empresa, deixe o regime especial como “Nenhum” e salve de novo."],
   [/E0959/, "A classificação tributária precisa começar com os 3 números do CST. Corrija o par em Notas fiscais → Configurar (bloco IBS/CBS), com o contador."],
   [/E0120/, "A prefeitura não registrou a inscrição municipal no cadastro nacional. Em Configurar → Empresa, deixe a inscrição municipal em branco, salve e emita de novo."],
   [/E0928/, "Este serviço não leva o endereço do imóvel. Confira o código do serviço e o indicador de operação em Configurar."],

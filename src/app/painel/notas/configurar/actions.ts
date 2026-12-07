@@ -162,7 +162,8 @@ export async function cadastrarEmitente(_: string, f: FormData): Promise<string>
     cnpj, razaoSocial: razao, email, telefone: dig(f, "e_telefone"), cnaePrincipal: cnae,
     inscricaoEstadual: txt(f, "e_ie", 30) || "ISENTO", inscricaoMunicipal: im, // prestador de serviço sem IE: a Digisan não aceita vazio
     optanteSimples: regime === "1" || regime === "2", mei: regime === "4",
-    codigoRegimeTributario: regime, codigoRegimeTributarioEspecial: especial || "0",
+    codigoRegimeTributario: regime, // Simples Nacional e MEI: o regime especial do ISS tem que ser "Nenhum" (0), senão o padrão nacional recusa (E0175)
+    codigoRegimeTributarioEspecial: regime === "1" || regime === "2" || regime === "4" ? "0" : especial || "0",
     endereco: {
       uf: txt(f, "e_uf", 2).toUpperCase(), codigoMunicipioIbge: ibge, municipio: txt(f, "e_municipio", 80),
       logradouro: txt(f, "e_logradouro"), complemento: txt(f, "e_complemento", 60), numero: txt(f, "e_numero", 20), bairro: txt(f, "e_bairro"), cep,
