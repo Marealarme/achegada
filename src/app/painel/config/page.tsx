@@ -131,7 +131,7 @@ export default async function Config() {
 
         <section className="panel">
           <h2>Sistema de reservas: Stays</h2>
-          <p className="muted small">Se a pousada usa a Stays, o A Chegada puxa as reservas sozinho a cada 30 minutos (de ontem até 60 dias à frente), com nome, telefone e e-mail do hóspede. Não precisa mais importar planilha.</p>
+          <p className="muted small">Se a pousada usa a Stays, o A Chegada puxa as reservas sozinho a cada 30 minutos (de ontem até 60 dias à frente), com nome, telefone e e-mail do hóspede. Não precisa mais importar planilha. Pré-reservas (ainda sem pagamento) só entram quando a Stays confirmar.</p>
           <details>
             <summary>Como conseguir o acesso à API da Stays</summary>
             <ol className="small">
