@@ -29,6 +29,9 @@ export type ResultadoEmissao = { ok: boolean; mensagens: string[] };
 export async function emitirNotas(reservaIds: string[]): Promise<ResultadoEmissao> {
   const { s, db, cfg, chave, gateway } = await contexto();
   if (!chave || !cfg?.prestadorCnpj || !cfg.servico) return { ok: false, mensagens: ["A emissão ainda não está configurada (chave e serviço da Digisan)."] };
+  // Gateway: sem a empresa cadastrada na Digisan, toda nota volta "Emitente não encontrado"
+  if (gateway && !(cfg as { emitente?: { cadastradoEm?: string } }).emitente?.cadastradoEm)
+    return { ok: false, mensagens: ["Antes de emitir, cadastre a empresa e envie o certificado digital em Notas fiscais → Configurar (bloco Empresa)."] };
   const ids = [...new Set(reservaIds)].slice(0, LOTE_MAX);
   if (!ids.length) return { ok: false, mensagens: ["Nenhuma reserva escolhida."] };
 
