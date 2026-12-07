@@ -21,6 +21,7 @@ export type LinhaNota = {
   checkOut: string;
   noites: number;
   chale: string;
+  grupo: boolean;          // reserva de grupo (o sistema marca "(grupo)" no nome): a nota cobre o grupo todo, não um quarto
   titular: string;         // nome do tomador (ficha) ou do card
   telefoneCard: string | null;
   tomador: Tomador | null; // null = sem check-in online
@@ -68,6 +69,7 @@ export function montarLinha(r: Res): LinhaNota {
     checkOut: r.check_out,
     noites: noites(r.check_in, r.check_out),
     chale: r.unidades?.nome ?? "",
+    grupo: /\(\s*grupo\s*\)/i.test(r.titular ?? ""),
     titular: h?.nome ?? r.titular,
     telefoneCard: r.telefone,
     tomador: h,

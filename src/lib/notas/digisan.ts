@@ -47,11 +47,14 @@ async function chamar(chave: string | null, caminho: string, init: RequestInit =
 }
 
 const dataBr = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
+/** Nome que vai na nota: sem marcações do sistema de reservas, como "(grupo)". */
+export const limparNome = (n: string | null | undefined) => String(n ?? "").replace(/\s*\(\s*grupo\s*\)\s*/gi, " ").replace(/\s+/g, " ").trim();
 const digitos = (s: string | null | undefined) => String(s ?? "").replace(/\D/g, "");
 
 /** Texto da nota: "Hospedagem – [Chalé] – [check-in] a [check-out] – [N] noites – Reserva [nº]". */
-export function descricaoNota(l: LinhaNota, prefixo = "Hospedagem") {
-  return `${prefixo} – ${l.chale || "Chalé"} – ${dataBr(l.checkIn)} a ${dataBr(l.checkOut)} – ${l.noites} ${l.noites === 1 ? "noite" : "noites"} – Reserva ${l.numeroReserva}`;
+export function descricaoNota(l: Pick<LinhaNota, "chale" | "grupo" | "checkIn" | "checkOut" | "noites" | "numeroReserva">, prefixo = "Hospedagem") {
+  // grupo: o valor é do grupo todo; o sistema guarda só o 1º quarto, então a nota não cita um quarto
+  return `${prefixo} – ${l.grupo ? "Grupo" : l.chale || "Chalé"} – ${dataBr(l.checkIn)} a ${dataBr(l.checkOut)} – ${l.noites} ${l.noites === 1 ? "noite" : "noites"} – Reserva ${l.numeroReserva}`;
 }
 
 /**
@@ -104,7 +107,7 @@ export function montarNfse(l: LinhaNota, cfg: NfseConfig, cidadeTomador?: string
     servicoFixo.ibscbs = limpo;
   }
   const tomador: Record<string, unknown> = {
-    nome: h.nome,
+    nome: limparNome(h.nome),
     tipoPessoa: digitos(h.cpf).length === 14 ? "JURIDICA" : "FISICA",
     ...(h.email ? { email: h.email } : {}),
     // São Sebastião recusa a tag TelefoneTomador: o telefone só vai quando a config pedir (telefoneTomador: true)
