@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "teste:stays": "NODE_OPTIONS=--conditions=react-server npx -y tsx testes/stays.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

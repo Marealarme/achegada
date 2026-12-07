@@ -176,8 +176,10 @@ export async function aplicarReservas(
       }
       // telefone já válido no card (pode ter sido corrigido à mão no painel): a planilha não sobrescreve
       const foneCard = (atual.telefone ?? "").replace(/\D/g, "");
-      const { telefone, ...resto } = dados;
-      const { error } = await db.from("reservas").update(foneCard.length >= 10 ? resto : { ...resto, telefone }).eq("id", atual.id);
+      const { telefone, titular, ...resto } = dados;
+      // sem nome na origem (ex.: Stays sem consultar o cliente de novo): mantém o nome que já está no card
+      const base = r.titular.trim() ? { ...resto, titular } : resto;
+      const { error } = await db.from("reservas").update(foneCard.length >= 10 ? base : { ...base, telefone }).eq("id", atual.id);
       if (error) ignoradas.push(`${quem}: não foi possível atualizar`); else atualizadas++;
     } else if (fichaDaReserva.has(r.referencia)) {
       // card criado à mão para este hóspede: recebe nº, canal e valor (datas e nome digitados pela equipe ficam)
