@@ -16,10 +16,28 @@ export function momentoSaida(r: Pick<ReservaSaida, "check_out" | "checkin_em">):
   return quando;
 }
 
-/** Registra a saída no governo e no card. Devolve true se o governo aceitou. */
-export async function registrarSaidaNoGoverno(db: SupabaseClient, r: ReservaSaida): Promise<boolean> {
+/**
+ * Data e hora escolhidas pela recepção ("AAAA-MM-DDTHH:MM", horário de Brasília). Vazio = null (o app escolhe sozinho).
+ * Devolve um texto de erro quando a data não serve (no futuro ou malformada).
+ */
+export function lerMomentoEscolhido(v: FormDataEntryValue | null): Date | null | string {
+  const t = String(v ?? "").trim();
+  if (!t) return null;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(t)) return "Data e hora inválidas.";
+  const d = new Date(`${t}:00-03:00`);
+  if (Number.isNaN(d.getTime())) return "Data e hora inválidas.";
+  if (d.getTime() > Date.now() + 60_000) return "A data e hora escolhidas estão no futuro. O governo não aceita.";
+  return d;
+}
+
+/** Registra a saída no governo e no card. Devolve true se o governo aceitou. `escolhido` = data/hora que a recepção informou. */
+export async function registrarSaidaNoGoverno(db: SupabaseClient, r: ReservaSaida, escolhido?: Date | null): Promise<boolean> {
   if (!r.fnrh_reserva_id) return false;
-  const quando = momentoSaida(r);
+  if (escolhido && r.checkin_em && escolhido.getTime() <= new Date(r.checkin_em).getTime()) {
+    await db.from("reservas").update({ fnrh_erro: "Check-out não registrado: a saída escolhida é antes da chegada registrada." }).eq("id", r.id);
+    return false;
+  }
+  const quando = escolhido ?? momentoSaida(r);
   try {
     await checkoutReserva(r.pousada_id, r.fnrh_reserva_id, quando);
     await db.from("reservas").update({ checkout_em: quando.toISOString(), fnrh_erro: null }).eq("id", r.id);
@@ -40,9 +58,9 @@ export function momentoChegada(checkIn: string): Date {
  * Ficha que foi ao governo como pré-check-in (ninguém marcou a chegada) e cuja estadia já começou:
  * registra o check-in com a data da chegada. "Check-in realizado" na resposta = já estava feito lá.
  */
-export async function registrarChegadaNoGoverno(db: SupabaseClient, r: { id: string; pousada_id: string; fnrh_reserva_id: string | null; check_in: string }): Promise<boolean> {
+export async function registrarChegadaNoGoverno(db: SupabaseClient, r: { id: string; pousada_id: string; fnrh_reserva_id: string | null; check_in: string }, escolhido?: Date | null): Promise<boolean> {
   if (!r.fnrh_reserva_id) return false;
-  const quando = momentoChegada(r.check_in);
+  const quando = escolhido ?? momentoChegada(r.check_in);
   try {
     await checkinReserva(r.pousada_id, r.fnrh_reserva_id, quando);
   } catch (e) {

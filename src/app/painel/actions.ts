@@ -9,7 +9,7 @@ import { CAMPOS, type Indices } from "@/lib/importacao";
 import { aplicarImportacao, type ResultadoImportacao } from "@/lib/importarReservas";
 export type { ResultadoImportacao };
 import { cancelarReserva, checkinReserva, checkoutReserva, ErroFnrh } from "@/lib/fnrh/cliente";
-import { registrarChegadaNoGoverno, registrarSaidaNoGoverno } from "@/lib/fnrh/saida";
+import { lerMomentoEscolhido, registrarChegadaNoGoverno, registrarSaidaNoGoverno } from "@/lib/fnrh/saida";
 import { processarEnvio } from "@/lib/fnrh/envio";
 
 export async function criarReserva(_: string, form: FormData): Promise<string> {
@@ -134,7 +134,14 @@ export async function reenviarFnrh(form: FormData) {
 export async function registrarChegada(form: FormData) {
   const { db, reserva } = await reservaDaEquipe(String(form.get("id") ?? ""));
   if (!reserva) return;
-  const agora = new Date();
+  // data e hora escolhidas na ficha (opcional); sem escolha, o app decide (agora, ou 14h do dia da chegada se já passou)
+  const escolhido = lerMomentoEscolhido(form.get("quando"));
+  if (typeof escolhido === "string") {
+    await db.from("reservas").update({ fnrh_erro: `Check-in não registrado: ${escolhido}` }).eq("id", reserva.id);
+    revalidatePath(`/painel/ficha/${reserva.id}`);
+    return;
+  }
+  const agora = escolhido ?? new Date();
   if (!reserva.fnrh_reserva_id) {
     // ficha ainda não foi ao governo: vai agora, completa, já com o check-in
     const envio = await processarEnvio(reserva.id, agora);
@@ -145,7 +152,7 @@ export async function registrarChegada(form: FormData) {
   }
   // chegada em dia que já passou vai com a data da chegada (14h); "check-in realizado" no governo não é erro
   const { data: ci } = await db.from("reservas").select("check_in").eq("id", reserva.id).maybeSingle();
-  await registrarChegadaNoGoverno(db, { ...reserva, check_in: (ci?.check_in as string) ?? agora.toISOString().slice(0, 10) });
+  await registrarChegadaNoGoverno(db, { ...reserva, check_in: (ci?.check_in as string) ?? agora.toISOString().slice(0, 10) }, escolhido);
   revalidatePath("/painel");
   revalidatePath(`/painel/ficha/${reserva.id}`);
 }
@@ -155,8 +162,14 @@ export async function registrarSaida(form: FormData) {
   if (!reserva?.fnrh_reserva_id) return;
   const { data } = await db.from("reservas").select("check_out, checkin_em").eq("id", reserva.id).maybeSingle();
   if (!data) return;
-  // estadia já encerrada: a saída vai com a data do check-out (meio-dia), não com a hora do clique
-  await registrarSaidaNoGoverno(db, { ...reserva, check_out: data.check_out as string, checkin_em: (data.checkin_em as string | null) ?? null });
+  const escolhido = lerMomentoEscolhido(form.get("quando"));
+  if (typeof escolhido === "string") {
+    await db.from("reservas").update({ fnrh_erro: `Check-out não registrado: ${escolhido}` }).eq("id", reserva.id);
+    revalidatePath(`/painel/ficha/${reserva.id}`);
+    return;
+  }
+  // sem data escolhida: estadia já encerrada vai com a data do check-out (meio-dia), não com a hora do clique
+  await registrarSaidaNoGoverno(db, { ...reserva, check_out: data.check_out as string, checkin_em: (data.checkin_em as string | null) ?? null }, escolhido);
   revalidatePath("/painel");
   revalidatePath(`/painel/ficha/${reserva.id}`);
   revalidatePath("/painel/historico");

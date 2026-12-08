@@ -64,6 +64,8 @@ export default async function FichaHospede({ params, searchParams }: { params: P
   const pessoas = r.hospedes_reserva.filter((x) => x.hospedes).sort((a, b) => (a.papel === "titular" ? -1 : b.papel === "titular" ? 1 : 0));
   const pre = r.pre_chegadas?.[0] ?? null;
   const total = r.adultos + r.criancas;
+  // limite do campo de data/hora: agora, no horário de Brasília ("AAAA-MM-DDTHH:MM")
+  const agoraLocal = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 16);
   const numero = r.referencia_externa && !r.referencia_externa.startsWith("PL-") ? r.referencia_externa : "";
 
   return (
@@ -95,14 +97,18 @@ export default async function FichaHospede({ params, searchParams }: { params: P
                 </form>
               )}
               {r.fnrh_reserva_id && !r.checkin_em && !r.cancelada_em && (
-                <form action={registrarChegada} style={{ display: "inline-block", marginLeft: 8 }}>
+                <form action={registrarChegada} style={{ display: "block", marginTop: 8 }}>
                   <input type="hidden" name="id" value={r.id} />
+                  <label htmlFor="quando_chegada" className="muted small" style={{ display: "block", marginTop: 6 }}>Data e hora da chegada (opcional; em branco, o app usa agora ou 14h do dia da chegada)</label>
+                  <input id="quando_chegada" name="quando" type="datetime-local" max={agoraLocal} style={{ marginBottom: 6 }} />
                   <BotaoAcao aguardando="Registrando no governo…">Registrar chegada (check-in)</BotaoAcao>
                 </form>
               )}
               {r.fnrh_reserva_id && r.checkin_em && !r.checkout_em && !r.cancelada_em && (
-                <form action={registrarSaida} style={{ display: "inline-block", marginLeft: 8 }}>
+                <form action={registrarSaida} style={{ display: "block", marginTop: 8 }}>
                   <input type="hidden" name="id" value={r.id} />
+                  <label htmlFor="quando_saida" className="muted small" style={{ display: "block", marginTop: 6 }}>Data e hora da saída (opcional; em branco, o app usa agora ou 12h do dia da saída)</label>
+                  <input id="quando_saida" name="quando" type="datetime-local" max={agoraLocal} style={{ marginBottom: 6 }} />
                   <BotaoAcao aguardando="Registrando no governo…">Registrar saída (check-out)</BotaoAcao>
                 </form>
               )}</dd>
