@@ -164,6 +164,8 @@ export async function aplicarReservas(
       origem: r.origem || null,
       ota_referencia: ehOta(r.origem) ? r.otaReferencia || r.referencia : null,
       ...valores(r),
+      // e-mail do hóspede (para o lembrete automático do check-in online); sem e-mail válido, não apaga o que já tinha
+      ...(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((r.email ?? "").trim()) ? { email: (r.email ?? "").trim().toLowerCase() } : {}),
     };
     const atual = porRef.get(r.referencia);
     if (atual) {

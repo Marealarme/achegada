@@ -42,6 +42,17 @@ export async function salvarDados(_: string, f: FormData): Promise<string> {
   return "Salvo.";
 }
 
+/** Liga ou desliga o lembrete automático por e-mail com o link do check-in online (src/lib/lembretes.ts). */
+export async function salvarLembretes(_: string, f: FormData): Promise<string> {
+  const s = await sessaoEquipe();
+  if (!podeConfigurar(s)) return SEM_PERMISSAO;
+  const ligar = f.get("lembrete_email") === "on";
+  const { error } = await s.db.from("pousadas").update({ lembrete_email: ligar }).eq("id", s.pousada.id);
+  if (error) return "Não foi possível salvar. Tente de novo.";
+  revalidatePath("/painel/config");
+  return ligar ? "Ligado. Os e-mails começam a sair na próxima hora cheia (das 9h às 21h)." : "Desligado. Nenhum e-mail automático será enviado.";
+}
+
 export async function enviarLogo(_: string, f: FormData): Promise<string> {
   const s = await sessaoEquipe();
   if (!podeConfigurar(s)) return SEM_PERMISSAO;

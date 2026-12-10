@@ -1,0 +1,22 @@
+import { deveLembrar, montarEmail } from "../src/lib/lembretes";
+let falhas = 0; const ok = (c: boolean, m: string) => { console.log((c ? "OK   " : "FALHA ") + m); if (!c) falhas++; };
+// "agora" em Brasília = UTC-3
+const em = (dia: string, hora: number) => Date.parse(`${dia}T${String(hora).padStart(2, "0")}:00:00-03:00`);
+const h = (n: number, base: number) => new Date(base - n * 3600e3).toISOString();
+const t = em("2026-12-10", 10);
+ok(!deveLembrar({ check_in: "2026-12-20", lembretes_email: 0, lembrete_email_em: null }, t), "10 dias antes: ainda não manda");
+ok(deveLembrar({ check_in: "2026-12-17", lembretes_email: 0, lembrete_email_em: null }, t), "7 dias antes: manda o 1º");
+ok(deveLembrar({ check_in: "2026-12-10", lembretes_email: 0, lembrete_email_em: null }, t), "reserva para hoje sem nenhum: manda o 1º");
+ok(!deveLembrar({ check_in: "2026-12-09", lembretes_email: 0, lembrete_email_em: null }, t), "chegada já passou: não manda");
+ok(!deveLembrar({ check_in: "2026-12-12", lembretes_email: 0, lembrete_email_em: null }, em("2026-12-10", 8)), "8h: fora do horário");
+ok(!deveLembrar({ check_in: "2026-12-12", lembretes_email: 0, lembrete_email_em: null }, em("2026-12-10", 21)), "21h: fora do horário");
+ok(!deveLembrar({ check_in: "2026-12-15", lembretes_email: 1, lembrete_email_em: h(30, t) }, t), "5 dias antes com 1 enviado: espera os 3 dias");
+ok(deveLembrar({ check_in: "2026-12-13", lembretes_email: 1, lembrete_email_em: h(30, t) }, t), "3 dias antes, 1º há 30 h: manda o 2º");
+ok(!deveLembrar({ check_in: "2026-12-13", lembretes_email: 1, lembrete_email_em: h(5, t) }, t), "3 dias antes, 1º há 5 h: espera 24 h");
+ok(!deveLembrar({ check_in: "2026-12-11", lembretes_email: 2, lembrete_email_em: h(30, t) }, t), "véspera às 10h: espera as 18h");
+ok(deveLembrar({ check_in: "2026-12-11", lembretes_email: 2, lembrete_email_em: h(30, em("2026-12-10", 18)) }, em("2026-12-10", 18)), "véspera às 18h: manda o 3º");
+ok(!deveLembrar({ check_in: "2026-12-11", lembretes_email: 3, lembrete_email_em: h(30, t) }, em("2026-12-10", 19)), "3 enviados: para");
+const m = montarEmail({ titular: "Ana <b>Souza", pousada: "Pousada Teste", unidade: "Suíte 1", check_in: "2026-12-17", check_out: "2026-12-20", link: "https://x/c/abc", whatsapp: "12999990000", logo: null, numero: 1 });
+ok(m.html.includes("Ana &lt;b&gt;Souza") === false && m.html.includes("Olá, Ana") && m.html.includes("https://x/c/abc") && m.html.includes("wa.me/5512999990000"), "e-mail: nome, link e WhatsApp, sem HTML do nome");
+ok(montarEmail({ titular: "Ana", pousada: "P", unidade: "S", check_in: "2026-12-11", check_out: "2026-12-12", link: "l", whatsapp: null, logo: null, numero: 3 }).assunto.startsWith("Amanhã"), "3º e-mail: assunto de véspera");
+console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo"); process.exit(falhas ? 1 : 0);

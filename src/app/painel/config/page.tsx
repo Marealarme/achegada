@@ -6,7 +6,7 @@ import Cabecalho from "../Cabecalho";
 import Form from "./Form";
 import CampoCidade from "../../CampoCidade";
 import BotaoAcao from "../BotaoAcao";
-import { adicionarChale, adicionarMembro, desconectarStays, enviarLogo, importarStaysAgora, removerChale, removerMembro, salvarDados, salvarFnrh, salvarPerguntas, salvarStays } from "./actions";
+import { adicionarChale, adicionarMembro, desconectarStays, enviarLogo, importarStaysAgora, removerChale, removerMembro, salvarDados, salvarFnrh, salvarLembretes, salvarPerguntas, salvarStays } from "./actions";
 import Perguntas from "./Perguntas";
 import { normalizarPerguntas } from "@/lib/perguntas";
 
@@ -126,6 +126,14 @@ export default async function Config() {
               </div>
             </div>
             <p className="muted small">A chave e o CPF ficam guardados criptografados e não aparecem mais na tela.</p>
+          </Form>
+        </section>
+
+        <section className="panel">
+          <h2>Lembrete automático por e-mail</h2>
+          <p className="muted small">O A Chegada manda sozinho o link do check-in online para o e-mail do hóspede que vem na reserva: o 1º e-mail 7 dias antes da chegada (ou assim que a reserva entra), um lembrete 3 dias antes e o último na véspera, às 18h. Para sozinho quando o hóspede preenche ou a reserva é cancelada. No máximo 3 e-mails, só das 9h às 21h. Reservas do Airbnb não trazem e-mail: nelas, continue mandando pelo WhatsApp ou pelo chat do Airbnb.</p>
+          <Form action={salvarLembretes} botao="Salvar">
+            <label className="check"><input id="lembrete_email" name="lembrete_email" type="checkbox" defaultChecked={!!p?.lembrete_email} /><span>Mandar o link do check-in online por e-mail automaticamente</span></label>
           </Form>
         </section>
 
