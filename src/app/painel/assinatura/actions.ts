@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { sessaoEquipe } from "@/lib/sessao";
 import { supabaseServico } from "@/lib/supabase";
-import { alterarAdicionalNotas, criarCheckout, planoDisponivel, portalCliente, stripeLigado } from "@/lib/assinatura";
+import { alterarAdicionalNotas, alterarAdicionalWhatsapp, criarCheckout, planoDisponivel, portalCliente, stripeLigado } from "@/lib/assinatura";
 import { revalidatePath } from "next/cache";
 
 async function base() {
@@ -64,4 +64,21 @@ export async function alterarNotas(form: FormData) {
   }
   revalidatePath("/painel", "layout");
   redirect(`/painel/assinatura?notas=${ligar ? "on" : "off"}`);
+}
+
+/** Liga ou desliga o adicional "Lembretes no WhatsApp" numa assinatura que já existe. */
+export async function alterarWhatsapp(form: FormData) {
+  const s = await sessaoEquipe();
+  if (s.perfil.papel !== "dono" || !stripeLigado()) redirect("/painel/assinatura");
+  const ligar = form.get("ligar") === "1";
+  const { data: p } = await supabaseServico().from("pousadas").select("stripe_subscription_id").eq("id", s.pousada.id).single();
+  if (!p?.stripe_subscription_id) redirect("/painel/assinatura");
+  try { await alterarAdicionalWhatsapp(p.stripe_subscription_id, ligar); }
+  catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[Stripe] adicional whatsapp", msg);
+    redirect(`/painel/assinatura?erro=${encodeURIComponent(msg.slice(0, 300))}`);
+  }
+  revalidatePath("/painel", "layout");
+  redirect(`/painel/assinatura?whatsapp=${ligar ? "on" : "off"}`);
 }

@@ -1,5 +1,5 @@
 import { supabaseServico } from "@/lib/supabase";
-import { enviarLembretes } from "@/lib/lembretes";
+import { enviarLembretes, enviarLembretesWhatsapp } from "@/lib/lembretes";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -10,6 +10,8 @@ export async function GET(req: Request) {
   const segredo = process.env.CRON_SECRET;
   if (!segredo || req.headers.get("authorization") !== `Bearer ${segredo}`) return new Response("não autorizado", { status: 401 });
   const base = process.env.NEXT_PUBLIC_SITE_URL ?? `https://${new URL(req.url).host}`;
-  const r = await enviarLembretes(supabaseServico(), base);
-  return Response.json(r);
+  const db = supabaseServico();
+  const email = await enviarLembretes(db, base);
+  const whatsapp = await enviarLembretesWhatsapp(db, base).catch((e) => ({ erro: String(e) }));
+  return Response.json({ email, whatsapp });
 }

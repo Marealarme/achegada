@@ -6,7 +6,7 @@ import Cabecalho from "../Cabecalho";
 import Form from "./Form";
 import CampoCidade from "../../CampoCidade";
 import BotaoAcao from "../BotaoAcao";
-import { adicionarChale, adicionarMembro, desconectarStays, enviarLogo, importarStaysAgora, removerChale, removerMembro, salvarDados, salvarFnrh, salvarLembretes, salvarPerguntas, salvarStays } from "./actions";
+import { adicionarChale, adicionarMembro, desconectarStays, enviarLogo, importarStaysAgora, removerChale, removerMembro, salvarDados, salvarFnrh, salvarLembretes, salvarLembreteWhatsapp, salvarPerguntas, salvarStays } from "./actions";
 import Perguntas from "./Perguntas";
 import { normalizarPerguntas } from "@/lib/perguntas";
 
@@ -135,6 +135,20 @@ export default async function Config() {
           <Form action={salvarLembretes} botao="Salvar">
             <label className="check"><input id="lembrete_email" name="lembrete_email" type="checkbox" defaultChecked={!!p?.lembrete_email} /><span>Mandar o link do check-in online por e-mail automaticamente</span></label>
           </Form>
+        </section>
+
+        <section className="panel">
+          <h2>Lembrete pelo WhatsApp</h2>
+          {p?.adicional_whatsapp || p?.assinatura_status === "isenta" ? (
+            <>
+              <p className="muted small">O link do check-in online vai pelo WhatsApp, no mesmo calendário do e-mail (7 dias antes, 3 dias antes e na véspera às 18h), em nome da sua pousada. Sai de um número oficial do A Chegada; se o hóspede responder, ele recebe o WhatsApp da pousada para falar com vocês. Para sozinho quando o hóspede preenche. Só para reservas com celular no card.</p>
+              <Form action={salvarLembreteWhatsapp} botao="Salvar">
+                <label className="check"><input id="lembrete_whatsapp" name="lembrete_whatsapp" type="checkbox" defaultChecked={!!p?.lembrete_whatsapp} /><span>Mandar o link do check-in online pelo WhatsApp automaticamente</span></label>
+              </Form>
+            </>
+          ) : (
+            <p className="muted small">Adicional pago: o link do check-in vai sozinho pelo WhatsApp até o hóspede preencher. Contrate em <a href="/painel/assinatura">Assinatura</a>.</p>
+          )}
         </section>
 
         <section className="panel">

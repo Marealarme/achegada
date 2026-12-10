@@ -53,6 +53,19 @@ export async function salvarLembretes(_: string, f: FormData): Promise<string> {
   return ligar ? "Ligado. Os e-mails começam a sair na próxima hora cheia (das 9h às 21h)." : "Desligado. Nenhum e-mail automático será enviado.";
 }
 
+/** Liga ou desliga o lembrete pelo WhatsApp (só com o adicional contratado, ou pousada isenta). */
+export async function salvarLembreteWhatsapp(_: string, f: FormData): Promise<string> {
+  const s = await sessaoEquipe();
+  if (!podeConfigurar(s)) return SEM_PERMISSAO;
+  const ligar = f.get("lembrete_whatsapp") === "on";
+  const { data: p } = await s.db.from("pousadas").select("adicional_whatsapp, assinatura_status").eq("id", s.pousada.id).single();
+  if (ligar && !p?.adicional_whatsapp && p?.assinatura_status !== "isenta") return "Contrate o adicional Lembretes no WhatsApp em Assinatura antes de ligar.";
+  const { error } = await s.db.from("pousadas").update({ lembrete_whatsapp: ligar }).eq("id", s.pousada.id);
+  if (error) return "Não foi possível salvar. Tente de novo.";
+  revalidatePath("/painel/config");
+  return ligar ? "Ligado. As mensagens começam a sair na próxima hora cheia (das 9h às 21h)." : "Desligado. Nenhuma mensagem automática pelo WhatsApp será enviada.";
+}
+
 export async function enviarLogo(_: string, f: FormData): Promise<string> {
   const s = await sessaoEquipe();
   if (!podeConfigurar(s)) return SEM_PERMISSAO;

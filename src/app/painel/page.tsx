@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: "Painel" };
 
 type Reserva = {
   id: string; titular: string; telefone: string | null; check_in: string; check_out: string;
-  adultos: number; criancas: number; token: string; fnrh_concluida: boolean; link_enviado_em?: string | null; email?: string | null; lembretes_email?: number; lembrete_email_em?: string | null;
+  adultos: number; criancas: number; token: string; fnrh_concluida: boolean; link_enviado_em?: string | null; email?: string | null; lembretes_email?: number; lembrete_email_em?: string | null; lembretes_whatsapp?: number; lembrete_whatsapp_em?: string | null;
   fnrh_status?: string; fnrh_erro?: string | null; fnrh_reserva_id?: string | null; checkin_em?: string | null; checkout_em?: string | null;
   origem?: string | null;
   unidades: { nome: string } | null;
@@ -66,7 +66,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
     const q = db.from("reservas").select(campos).gte("check_out", hoje).order("check_in", { ascending: true }).limit(200);
     return semCanceladas ? q.is("cancelada_em", null).is("descartada_em", null) : q;
   };
-  const COMPLETO = `${CAMPOS}, referencia_externa, origem, link_enviado_em, fnrh_status, fnrh_erro, fnrh_reserva_id, checkin_em, checkout_em, email, lembretes_email, lembrete_email_em`;
+  const COMPLETO = `${CAMPOS}, referencia_externa, origem, link_enviado_em, fnrh_status, fnrh_erro, fnrh_reserva_id, checkin_em, checkout_em, email, lembretes_email, lembrete_email_em, lembretes_whatsapp, lembrete_whatsapp_em`;
   const [comFiltro, { data: unidades }] = await Promise.all([
     buscar(COMPLETO, true),
     db.from("unidades").select("id, nome").order("nome"),
@@ -180,6 +180,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
           <BotoesMensagem reservaId={atual.id} mensagem={msg} telefone={atual.telefone} />
           {atual.link_enviado_em && <p className="muted small">Link enviado em {quando(atual.link_enviado_em)}.</p>}
           {!!atual.lembretes_email && atual.lembrete_email_em && <p className="muted small">Lembrete por e-mail: {atual.lembretes_email} de 3 enviado{atual.lembretes_email > 1 ? "s" : ""} (último em {quando(atual.lembrete_email_em)}) para {atual.email}.</p>}
+          {!!atual.lembretes_whatsapp && atual.lembrete_whatsapp_em && <p className="muted small">Lembrete pelo WhatsApp: {atual.lembretes_whatsapp} de 3 enviado{atual.lembretes_whatsapp > 1 ? "s" : ""} (último em {quando(atual.lembrete_whatsapp_em)}).</p>}
         </div>
         {p ? (
           <>

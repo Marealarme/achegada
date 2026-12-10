@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dataCurta, primeiroNome } from "@/lib/util";
+import { enviarLembreteWhatsapp, numeroWhatsapp, whatsappLigado } from "@/lib/whatsapp/meta";
 
 // Lembretes automáticos por e-mail com o link do check-in online (rota /api/lembretes, de hora em hora).
 // Até 3 e-mails por reserva, só das 9h às 21h (Brasília), e para quando o hóspede preenche ou a reserva é cancelada:
@@ -125,6 +126,48 @@ export async function enviarLembretes(db: SupabaseClient, base: string, agora = 
         falhas++;
         // não saiu: devolve o número para tentar de novo na próxima rodada
         await db.from("reservas").update({ lembretes_email: r.lembretes_email, lembrete_email_em: r.lembrete_email_em, link_enviado_em: r.link_enviado_em }).eq("id", r.id);
+      }
+    }
+  }
+  return { enviados, falhas, fora: false };
+}
+
+type LinhaWa = {
+  id: string; titular: string; telefone: string | null; check_in: string; token: string;
+  lembretes_whatsapp: number; lembrete_whatsapp_em: string | null; link_enviado_em: string | null;
+  pre_chegadas: { id: string }[] | { id: string } | null;
+};
+
+/**
+ * Lembretes pelo WhatsApp (número único do A Chegada, modelo aprovado pela Meta), no mesmo calendário do e-mail.
+ * Só para pousadas com o adicional contratado (adicional_whatsapp, ou isenta) e o envio ligado (lembrete_whatsapp).
+ */
+export async function enviarLembretesWhatsapp(db: SupabaseClient, base: string, agora = Date.now()) {
+  const { hoje, hora } = agoraBrasilia(agora);
+  if (!whatsappLigado() || hora < 9 || hora >= 21) return { enviados: 0, falhas: 0, fora: true };
+  const { data: pousadas } = await db.from("pousadas").select("id, nome, assinatura_status, adicional_whatsapp").eq("lembrete_whatsapp", true);
+  const ativas = (pousadas ?? []).filter((p) => p.assinatura_status === "isenta" || (p.adicional_whatsapp && ["trialing", "active"].includes(String(p.assinatura_status))));
+  let enviados = 0, falhas = 0;
+  for (const p of ativas) {
+    const { data } = await db.from("reservas")
+      .select("id, titular, telefone, check_in, token, lembretes_whatsapp, lembrete_whatsapp_em, link_enviado_em, pre_chegadas(id)")
+      .eq("pousada_id", p.id).is("cancelada_em", null).is("descartada_em", null).is("checkin_em", null)
+      .not("telefone", "is", null).lt("lembretes_whatsapp", MAX_LEMBRETES)
+      .gte("check_in", hoje).lte("check_in", somaDias(hoje, 7)).limit(300);
+    for (const r of (data ?? []) as unknown as LinhaWa[]) {
+      const jaFez = Array.isArray(r.pre_chegadas) ? r.pre_chegadas.length > 0 : !!r.pre_chegadas;
+      const para = numeroWhatsapp(r.telefone);
+      if (jaFez || !para || !deveLembrar({ check_in: r.check_in, lembretes_email: r.lembretes_whatsapp, lembrete_email_em: r.lembrete_whatsapp_em }, agora)) continue;
+      const numero = r.lembretes_whatsapp + 1, quando = new Date(agora).toISOString();
+      const { data: marcada } = await db.from("reservas")
+        .update({ lembretes_whatsapp: numero, lembrete_whatsapp_em: quando, ...(r.link_enviado_em ? {} : { link_enviado_em: quando }) })
+        .eq("id", r.id).eq("lembretes_whatsapp", r.lembretes_whatsapp).select("id");
+      if (!marcada?.length) continue;
+      const res = await enviarLembreteWhatsapp(para, { nome: primeiroNome(r.titular), pousada: p.nome as string, data: dataCurta(r.check_in), link: `${base}/c/${r.token}` });
+      if (res.ok) enviados++;
+      else {
+        falhas++;
+        await db.from("reservas").update({ lembretes_whatsapp: r.lembretes_whatsapp, lembrete_whatsapp_em: r.lembrete_whatsapp_em, link_enviado_em: r.link_enviado_em }).eq("id", r.id);
       }
     }
   }

@@ -17,6 +17,8 @@ export const VALOR_NOTA_EXCEDENTE = 0.9;
 export type Plano = keyof typeof PLANOS;
 /** Adicional: notas fiscais automáticas (NFS-e pela Digisan da pousada). Mesmo valor em qualquer plano. */
 export const ADICIONAL_NOTAS = { nome: "Notas fiscais automáticas", valor: 4900, lookup: "achegada_notas_mensal" } as const;
+/** Adicional: lembrete do check-in pelo WhatsApp (número do A Chegada), até 300 mensagens/mês (decisão do Marcello, 10/12/2026). */
+export const ADICIONAL_WHATSAPP = { nome: "Lembretes no WhatsApp", valor: 2900, lookup: "achegada_whatsapp_mensal", mensagens: 300 } as const;
 export const DIAS_TESTE = 30;
 
 export const stripeLigado = () => !!process.env.STRIPE_SECRET_KEY;
@@ -70,6 +72,29 @@ async function precoAdicionalNotas(): Promise<string> {
     lookup_key: ADICIONAL_NOTAS.lookup, nickname: "A Chegada notas fiscais mensal", metadata: { app: "achegada", adicional: "notas" },
   });
   return preco.id;
+}
+
+/** Preço do adicional de WhatsApp no Stripe (cria na primeira vez). */
+async function precoAdicionalWhatsapp(): Promise<string> {
+  const s = stripe();
+  const achados = await s.prices.list({ lookup_keys: [ADICIONAL_WHATSAPP.lookup], active: true, limit: 1 });
+  if (achados.data[0]) return achados.data[0].id;
+  const produto = await s.products.create({ name: `A Chegada · ${ADICIONAL_WHATSAPP.nome}`, description: `Link do check-in online enviado sozinho pelo WhatsApp, até ${ADICIONAL_WHATSAPP.mensagens} mensagens por mês.`, metadata: { app: "achegada", adicional: "whatsapp" } });
+  const preco = await s.prices.create({
+    product: produto.id, currency: "brl", unit_amount: ADICIONAL_WHATSAPP.valor, recurring: { interval: "month" },
+    lookup_key: ADICIONAL_WHATSAPP.lookup, nickname: "A Chegada WhatsApp mensal", metadata: { app: "achegada", adicional: "whatsapp" },
+  });
+  return preco.id;
+}
+
+/** Liga ou desliga o adicional de WhatsApp numa assinatura que já existe (proporcional na próxima fatura). */
+export async function alterarAdicionalWhatsapp(subscriptionId: string, ligar: boolean) {
+  const s = stripe();
+  const sub = await s.subscriptions.retrieve(subscriptionId);
+  const item = sub.items.data.find((i) => i.price?.lookup_key === ADICIONAL_WHATSAPP.lookup);
+  if (ligar && !item) await s.subscriptionItems.create({ subscription: sub.id, price: await precoAdicionalWhatsapp(), quantity: 1, proration_behavior: "create_prorations" });
+  if (!ligar && item) await s.subscriptionItems.del(item.id, { proration_behavior: "create_prorations" });
+  await sincronizarAssinatura(await s.subscriptions.retrieve(subscriptionId));
 }
 
 /** Liga ou desliga o adicional de notas numa assinatura que já existe (a diferença entra proporcional na próxima fatura). */
@@ -136,6 +161,7 @@ export async function sincronizarAssinatura(sub: Stripe.Subscription) {
   const lookups = sub.items.data.map((i) => i.price?.lookup_key ?? "");
   const plano = (Object.keys(PLANOS) as Plano[]).find((p) => lookups.includes(`achegada_${p}_mensal`)) ?? sub.metadata?.plano ?? null;
   const notas = lookups.includes(ADICIONAL_NOTAS.lookup) && !["canceled", "incomplete_expired"].includes(sub.status);
+  const whatsapp = lookups.includes(ADICIONAL_WHATSAPP.lookup) && !["canceled", "incomplete_expired"].includes(sub.status);
   const { data: atual } = await db.from("pousadas").select("assinatura_status").eq("id", pousadaId).maybeSingle();
   if (atual?.assinatura_status === "isenta") return;
   await db.from("pousadas").update({
@@ -145,5 +171,8 @@ export async function sincronizarAssinatura(sub: Stripe.Subscription) {
     teste_ate: sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null,
     plano,
     adicional_notas: notas,
+    adicional_whatsapp: whatsapp,
+    // sem o adicional, o envio pelo WhatsApp para sozinho
+    ...(whatsapp ? {} : { lembrete_whatsapp: false }),
   }).eq("id", pousadaId);
 }
