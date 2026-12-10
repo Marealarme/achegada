@@ -162,6 +162,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
             <ValorNota reservaId={atual.id} valor={extra.valor_total ?? null} temNumero={!!extra.referencia_externa && !extra.referencia_externa.startsWith("PL-")} />
           </dd></>}
           <dt>WhatsApp</dt><dd><EditarWhatsApp reservaId={atual.id} telefone={atual.telefone} /></dd>
+          <dt>E-mail</dt><dd>{atual.email || <span className="muted">— (chega na próxima importação, se o sistema de reservas tiver)</span>}</dd>
           {extra && (() => {
             const comCafe = extra.cafe_incluso ?? cafePadrao;
             return <><dt>Café da manhã</dt><dd>
