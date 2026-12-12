@@ -178,7 +178,9 @@ export async function aplicarReservas(
       }
       // telefone já válido no card (pode ter sido corrigido à mão no painel): a planilha não sobrescreve
       const foneCard = (atual.telefone ?? "").replace(/\D/g, "");
-      const { telefone, titular, ...resto } = dados;
+      const { telefone, titular, unidade_id, ...semQuarto } = dados;
+      // sem quarto na planilha ("Unallocated" ou vazio): mantém o chalé que o card já tinha
+      const resto = unidade_id ? { ...semQuarto, unidade_id } : semQuarto;
       // sem nome na origem (ex.: Stays sem consultar o cliente de novo): mantém o nome que já está no card
       const base = r.titular.trim() ? { ...resto, titular } : resto;
       const { error } = await db.from("reservas").update(foneCard.length >= 10 ? base : { ...base, telefone }).eq("id", atual.id);
