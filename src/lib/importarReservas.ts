@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { supabaseServico } from "@/lib/supabase";
 import { ehOta, type ReservaHL } from "@/lib/hotellink";
 import { lerPlanilhaReservas, type Indices, type MapaSalvo, type PedidoMapeamento } from "@/lib/importacao";
-import { cancelarReserva, ErroFnrh } from "@/lib/fnrh/cliente";
+import { atualizarDatasReserva, cancelarReserva, ErroFnrh } from "@/lib/fnrh/cliente";
+import { numeroReserva } from "@/lib/fnrh/envio";
 import { paresUnicos, pessoaDoCard } from "@/lib/vinculo";
 
 export type ResultadoImportacao = { ok: boolean; mensagem: string; detalhes?: string[]; mapear?: PedidoMapeamento; ligacaoSalva?: boolean };
@@ -70,12 +71,18 @@ export async function aplicarReservas(
 
   const refs = reservas.map((r) => r.referencia);
   const { data: existentes, error: errExist } = await db.from("reservas")
-    .select("id, referencia_externa, telefone, cancelada_em, checkin_em, fnrh_reserva_id, pre_chegadas(id)").eq("pousada_id", pousadaId).in("referencia_externa", refs.length ? refs : ["-"]);
+    .select("id, referencia_externa, telefone, cancelada_em, checkin_em, fnrh_reserva_id, check_in, check_out, adultos, criancas, ota_referencia, pre_chegadas(id)").eq("pousada_id", pousadaId).in("referencia_externa", refs.length ? refs : ["-"]);
   if (errExist) return { ok: false, mensagem: "O banco ainda não está pronto para a importação. Rode as migrações 0005 e 0007 no Supabase." };
-  type Existente = { id: string; telefone: string | null; pre_chegadas: unknown; cancelada_em: string | null; checkin_em: string | null; fnrh_reserva_id: string | null };
+  type Existente = {
+    id: string; telefone: string | null; pre_chegadas: unknown; cancelada_em: string | null; checkin_em: string | null; fnrh_reserva_id: string | null;
+    check_in: string; check_out: string; adultos: number; criancas: number; ota_referencia: string | null;
+  };
   const porRef = new Map((existentes ?? []).map((r) => [r.referencia_externa as string, r as unknown as Existente]));
   // valor da reserva (migração 0011); sem a coluna, importa normalmente sem o valor
   const { error: semValor } = await db.from("reservas").select("valor_total").limit(1);
+  // situação no sistema de reservas (migração 0023): usada para não dar chegada automática a quem foi "No-show"
+  const { error: semStatus } = await db.from("reservas").select("status_sistema").limit(1);
+  const status = (r: (typeof reservas)[number]) => (semStatus ? {} : { status_sistema: (r.status || "").slice(0, 40) || null });
   const valores = (r: (typeof reservas)[number]) => {
     if (semValor) return {};
     const v: { valor_total?: number; valor_pago?: number } = {};
@@ -105,6 +112,7 @@ export async function aplicarReservas(
     }
   }
   const ignoradas: string[] = [...(avisos ?? [])];
+  const datasAtualizadas: string[] = [];
   for (const r of reservas) {
     const quem = r.titular || r.referencia;
     const atualCard = porRef.get(r.referencia);
@@ -163,7 +171,7 @@ export async function aplicarReservas(
       unidade_id: await idUnidade(r.quarto),
       origem: r.origem || null,
       ota_referencia: ehOta(r.origem) ? r.otaReferencia || r.referencia : null,
-      ...valores(r),
+      ...valores(r), ...status(r),
       // e-mail do hóspede (para o lembrete automático do check-in online); sem e-mail válido, não apaga o que já tinha
       ...(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((r.email ?? "").trim()) ? { email: (r.email ?? "").trim().toLowerCase() } : {}),
     };
@@ -172,9 +180,33 @@ export async function aplicarReservas(
       const jaFez = Array.isArray(atual.pre_chegadas) ? atual.pre_chegadas.length > 0 : !!atual.pre_chegadas;
       if (jaFez) {
         // já fez o check-in online: não mexe nos dados da estadia, só atualiza o valor (pode ter mudado no sistema)
+        // e as datas de entrada e saída, se mudaram no sistema de reservas (também na ficha do governo, se já foi enviada)
         const v = valores(r);
-        if (Object.keys(v).length) await db.from("reservas").update(v).eq("id", atual.id);
-        ignoradas.push(`${quem}: já fez o check-in online (mantida como está)`); continue;
+        const mudouDatas = r.checkIn !== atual.check_in || r.checkOut !== atual.check_out;
+        let datas: { check_in?: string; check_out?: string } = {};
+        if (mudouDatas) {
+          const de = `${atual.check_in.slice(8, 10)}/${atual.check_in.slice(5, 7)}–${atual.check_out.slice(8, 10)}/${atual.check_out.slice(5, 7)}`;
+          const para = `${r.checkIn.slice(8, 10)}/${r.checkIn.slice(5, 7)}–${r.checkOut.slice(8, 10)}/${r.checkOut.slice(5, 7)}`;
+          if (atual.fnrh_reserva_id) {
+            try {
+              await atualizarDatasReserva(pousadaId, atual.fnrh_reserva_id, {
+                numero: numeroReserva(atual.id), ota: atual.ota_referencia ?? "", adultos: atual.adultos, menores: atual.criancas,
+                entrada: r.checkIn, saida: r.checkOut,
+              });
+              datas = { check_in: r.checkIn, check_out: r.checkOut };
+              datasAtualizadas.push(`${quem}: ${de} → ${para} (também na ficha do governo)`);
+            } catch (e) {
+              const motivo = e instanceof ErroFnrh ? e.message.slice(0, 160) : "sem resposta";
+              ignoradas.push(`${quem}: datas mudaram (${de} → ${para}), mas o governo não aceitou a mudança na ficha — ajuste no portal FNRH (${motivo})`);
+            }
+          } else {
+            datas = { check_in: r.checkIn, check_out: r.checkOut };
+            datasAtualizadas.push(`${quem}: ${de} → ${para}`);
+          }
+        }
+        await db.from("reservas").update({ ...v, ...datas, ...status(r) }).eq("id", atual.id);
+        if (!Object.keys(datas).length) ignoradas.push(`${quem}: já fez o check-in online (mantida como está)`);
+        continue;
       }
       // telefone já válido no card (pode ter sido corrigido à mão no painel): a planilha não sobrescreve
       const foneCard = (atual.telefone ?? "").replace(/\D/g, "");
@@ -203,6 +235,7 @@ export async function aplicarReservas(
 
   revalidatePath("/painel");
   const partes = [`${criadas} nova(s)`, `${atualizadas} atualizada(s)`];
+  if (datasAtualizadas.length) partes.push(`${datasAtualizadas.length} com datas novas (já tinham feito o check-in online)`);
   if (canceladas) partes.push(`${canceladas} cancelada(s) na planilha`);
   if (vinculadas) partes.push(`${vinculadas} ligada(s) a card já existente`);
   if (passadasCriadas) partes.push(`${passadasCriadas} estadia(s) já encerrada(s) trazida(s) para as notas fiscais`);
@@ -213,5 +246,5 @@ export async function aplicarReservas(
   const br = (d: string) => d.split("-").reverse().join("/");
   const entradas = reservas.map((r) => r.checkIn).sort(), saidas = reservas.map((r) => r.checkOut).sort();
   const periodo = reservas.length ? ` ${extra.fonte ?? "A planilha"} tinha ${reservas.length} reserva(s), com check-in de ${br(entradas[0])} a ${br(entradas[entradas.length - 1])} e check-out até ${br(saidas[saidas.length - 1])}.${extra.fonte ? "" : " Se faltou alguém, confira o filtro de datas usado ao exportar do sistema de reservas."}` : "";
-  return { ok: true, mensagem: `Importação concluída: ${partes.join(", ")}.${aviso}${periodo}`, detalhes: ignoradas, ligacaoSalva: usouLigacao };
+  return { ok: true, mensagem: `Importação concluída: ${partes.join(", ")}.${aviso}${periodo}`, detalhes: [...datasAtualizadas.map((d) => `Datas atualizadas — ${d}`), ...ignoradas], ligacaoSalva: usouLigacao };
 }

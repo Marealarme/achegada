@@ -35,6 +35,15 @@ export async function salvarDados(_: string, f: FormData): Promise<string> {
     termo_pet: txt(f, "termo_pet") || null,
     politica_cancelamento: txt(f, "politica_cancelamento") || null,
   };
+  const hora = (k: string) => { const v = txt(f, k, 5); return /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : null; };
+  const horaCheckin = hora("hora_checkin"), horaCheckout = hora("hora_checkout");
+  if (f.has("hora_checkin") && !horaCheckin) return "Informe o horário de check-in (ex.: 15:00).";
+  if (f.has("hora_checkout") && !horaCheckout) return "Informe o horário de check-out (ex.: 12:00).";
+  if (horaCheckin && horaCheckout) {
+    // migração 0023; sem as colunas, a rotina usa 15h e 12h
+    const { error: semHorario } = await s.db.from("pousadas").update({ hora_checkin: horaCheckin, hora_checkout: horaCheckout }).eq("id", s.pousada.id);
+    if (semHorario && !/hora_check/.test(semHorario.message)) return "Não foi possível salvar os horários. Tente de novo.";
+  }
   let { error } = await s.db.from("pousadas").update({ ...dados, uf: uf || null }).eq("id", s.pousada.id);
   if (error && /uf/.test(error.message)) ({ error } = await s.db.from("pousadas").update(dados).eq("id", s.pousada.id)); // sem a migração 0009
   if (error) return "Não foi possível salvar. Tente de novo.";

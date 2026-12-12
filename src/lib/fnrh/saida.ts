@@ -72,3 +72,28 @@ export async function registrarChegadaNoGoverno(db: SupabaseClient, r: { id: str
   await db.from("reservas").update({ checkin_em: quando.toISOString(), fnrh_erro: null }).eq("id", r.id);
   return true;
 }
+
+/** "15:00:00" ou "15:00" → "15:00"; vazio ou inválido → padrão. */
+export function horaValida(v: unknown, padrao: string): string {
+  const m = String(v ?? "").match(/^(\d{2}):(\d{2})/);
+  return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? `${m[1]}:${m[2]}` : padrao;
+}
+
+/** Data e hora (Brasília) do dia + horário da pousada, nunca no futuro. */
+function noHorario(dia: string, hora: string): Date {
+  const d = new Date(`${dia}T${hora}:00-03:00`);
+  return d.getTime() > Date.now() ? new Date() : d;
+}
+
+/** Chegada automática (ninguém clicou "Hóspede chegou"): o dia da entrada, no horário de check-in da pousada. */
+export function momentoChegadaAutomatica(checkIn: string, horaCheckin: string): Date {
+  return noHorario(checkIn, horaCheckin);
+}
+
+/** Saída automática (ninguém clicou "Hóspede saiu"): o dia da saída, no horário de check-out da pousada; nunca antes da chegada. */
+export function momentoSaidaAutomatica(r: Pick<ReservaSaida, "check_out" | "checkin_em">, horaCheckout: string): Date {
+  let quando = noHorario(r.check_out, horaCheckout);
+  if (r.checkin_em && quando.getTime() <= new Date(r.checkin_em).getTime()) quando = new Date(new Date(r.checkin_em).getTime() + 60_000);
+  if (quando.getTime() > Date.now()) quando = new Date();
+  return quando;
+}

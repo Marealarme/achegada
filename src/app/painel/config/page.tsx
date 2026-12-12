@@ -50,6 +50,11 @@ export default async function Config() {
             </div>
             <div className="field"><label htmlFor="endereco_mapa">Busca do “Como chegar” no Google Maps</label><input id="endereco_mapa" name="endereco_mapa" type="text" defaultValue={v("endereco_mapa")} placeholder="Nome da pousada + cidade, ou o endereço" /></div>
             <label className="check"><input id="cafe_incluso" name="cafe_incluso" type="checkbox" defaultChecked={p?.cafe_incluso ?? true} /><span>Café da manhã incluso na diária</span></label>
+            <div className="grid2">
+              <div className="field"><label htmlFor="hora_checkin">Horário de check-in</label><input id="hora_checkin" name="hora_checkin" type="time" required defaultValue={String(p?.hora_checkin ?? "15:00").slice(0, 5)} /></div>
+              <div className="field"><label htmlFor="hora_checkout">Horário de check-out</label><input id="hora_checkout" name="hora_checkout" type="time" required defaultValue={String(p?.hora_checkout ?? "12:00").slice(0, 5)} /></div>
+            </div>
+            <p className="muted small">Quem a equipe não marcar como “chegou” ou “saiu” é registrado sozinho na FNRH às 23h30: a chegada no dia da entrada, neste horário de check-in, e a saída no dia da saída, neste horário de check-out. Reserva marcada como No-show no sistema de reservas não recebe chegada automática.</p>
             <div className="field"><label htmlFor="aviso_early_late">Aviso sobre early check-in / late check-out</label><textarea id="aviso_early_late" name="aviso_early_late" rows={2} defaultValue={v("aviso_early_late")} /></div>
             <div className="field"><label htmlFor="regras_da_casa">Regras da casa (uma por linha)</label><textarea id="regras_da_casa" name="regras_da_casa" rows={4} defaultValue={v("regras_da_casa")} /></div>
             <div className="field"><label htmlFor="termo_pet">Termo pet (uma linha por item; deixe vazio se não aceita pets)</label><textarea id="termo_pet" name="termo_pet" rows={3} defaultValue={v("termo_pet")} /></div>

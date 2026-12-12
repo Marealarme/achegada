@@ -138,3 +138,27 @@ export async function checkoutReserva(pousadaId: string, reservaId: string, quan
 export async function cancelarReserva(pousadaId: string, reservaId: string) {
   return chamar(pousadaId, `/reservas/${encodeURIComponent(reservaId)}/cancelar`, { method: "POST" });
 }
+
+/**
+ * PUT /reservas/{id} — muda as datas de entrada e saída de uma reserva já enviada ao governo.
+ * O PUT troca todos os dados da reserva, então lê a reserva antes (GET) e reenvia os mesmos campos com as datas novas.
+ * `reserva` traz os valores do card, usados quando o governo não devolver algum campo.
+ */
+export async function atualizarDatasReserva(
+  pousadaId: string, reservaId: string,
+  reserva: { numero: string; ota: string; adultos: number; menores: number; entrada: string; saida: string },
+) {
+  const lido = (await chamar(pousadaId, `/reservas/${encodeURIComponent(reservaId)}`, { method: "GET" })) as Record<string, unknown> | null;
+  const atual = ((lido?.dados as Record<string, unknown> | undefined)?.reserva ?? lido?.dados ?? lido ?? {}) as Record<string, unknown>;
+  const txt = (v: unknown, padrao: string) => (typeof v === "string" && v ? v : padrao);
+  const num = (v: unknown, padrao: number) => (typeof v === "number" && Number.isFinite(v) ? v : padrao);
+  const corpo = {
+    numero_reserva: txt(atual.numero_reserva, reserva.numero),
+    numero_reserva_OTA: txt(atual.numero_reserva_OTA ?? atual.numero_reserva_ota, reserva.ota),
+    data_entrada: reserva.entrada,
+    data_saida: reserva.saida,
+    quantidade_hospede_adulto: num(atual.quantidade_hospede_adulto, reserva.adultos),
+    quantidade_hospede_menor: num(atual.quantidade_hospede_menor, reserva.menores),
+  };
+  return chamar(pousadaId, `/reservas/${encodeURIComponent(reservaId)}`, { method: "PUT", body: JSON.stringify(corpo) });
+}
