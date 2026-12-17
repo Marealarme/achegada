@@ -8,7 +8,9 @@ import { atualizarDatasReserva, cancelarReserva, ErroFnrh } from "@/lib/fnrh/cli
 import { numeroReserva } from "@/lib/fnrh/envio";
 import { paresUnicos, pessoaDoCard } from "@/lib/vinculo";
 
-export type ResultadoImportacao = { ok: boolean; mensagem: string; detalhes?: string[]; mapear?: PedidoMapeamento; ligacaoSalva?: boolean };
+/** Reserva ativa do painel que não veio na planilha, dentro do período que a planilha cobre (pode ter sido cancelada). */
+export type FaltouNaPlanilha = { id: string; titular: string; checkIn: string; checkOut: string };
+export type ResultadoImportacao = { ok: boolean; mensagem: string; detalhes?: string[]; mapear?: PedidoMapeamento; ligacaoSalva?: boolean; faltando?: FaltouNaPlanilha[] };
 
 const jaCanceladaNoGoverno = (e: unknown) => e instanceof ErroFnrh && /situa[cç][aã]o:\s*cancelad/i.test(e.message);
 /** Cancela no governo; se já estava cancelada lá, conta como sucesso. */
@@ -233,6 +235,23 @@ export async function aplicarReservas(
     }
   }
 
+  // reservas do painel que sumiram da planilha (planilha ou e-mail; a Stays tem regra própria): o sistema de reservas pode
+  // ter cancelado sem a planilha trazer a linha "Cancelada". Só AVISA — quem cancela é a equipe, pelo botão.
+  let faltando: FaltouNaPlanilha[] = [];
+  if (!extra.fonte && reservas.length) {
+    const entradasArq = reservas.map((r) => r.checkIn).sort();
+    const { data: ativas } = await db.from("reservas")
+      .select("id, titular, check_in, check_out, referencia_externa")
+      .eq("pousada_id", pousadaId).not("referencia_externa", "is", null)
+      .is("cancelada_em", null).is("descartada_em", null).is("checkin_em", null).is("checkout_em", null)
+      .gte("check_in", entradasArq[0]).lte("check_in", entradasArq[entradasArq.length - 1]).gte("check_out", hoje);
+    const naPlanilha = new Set(refs);
+    faltando = (ativas ?? [])
+      .filter((a) => !naPlanilha.has(a.referencia_externa as string))
+      .map((a) => ({ id: a.id as string, titular: (a.titular as string) || "Hóspede", checkIn: a.check_in as string, checkOut: a.check_out as string }))
+      .sort((a, b) => a.checkIn.localeCompare(b.checkIn));
+  }
+
   revalidatePath("/painel");
   const partes = [`${criadas} nova(s)`, `${atualizadas} atualizada(s)`];
   if (datasAtualizadas.length) partes.push(`${datasAtualizadas.length} com datas novas (já tinham feito o check-in online)`);
@@ -246,5 +265,8 @@ export async function aplicarReservas(
   const br = (d: string) => d.split("-").reverse().join("/");
   const entradas = reservas.map((r) => r.checkIn).sort(), saidas = reservas.map((r) => r.checkOut).sort();
   const periodo = reservas.length ? ` ${extra.fonte ?? "A planilha"} tinha ${reservas.length} reserva(s), com check-in de ${br(entradas[0])} a ${br(entradas[entradas.length - 1])} e check-out até ${br(saidas[saidas.length - 1])}.${extra.fonte ? "" : " Se faltou alguém, confira o filtro de datas usado ao exportar do sistema de reservas."}` : "";
-  return { ok: true, mensagem: `Importação concluída: ${partes.join(", ")}.${aviso}${periodo}`, detalhes: [...datasAtualizadas.map((d) => `Datas atualizadas — ${d}`), ...ignoradas], ligacaoSalva: usouLigacao };
+  const sumiram = faltando.length
+    ? ` Atenção: ${faltando.length} reserva(s) do painel não vieram nesta planilha e podem ter sido canceladas no sistema de reservas: ${faltando.map((f) => `${f.titular} (${br(f.checkIn).slice(0, 5)})`).join(", ")}. Se foram canceladas, cancele no painel.`
+    : "";
+  return { ok: true, mensagem: `Importação concluída: ${partes.join(", ")}.${aviso}${periodo}${sumiram}`, detalhes: [...datasAtualizadas.map((d) => `Datas atualizadas — ${d}`), ...ignoradas], ligacaoSalva: usouLigacao, faltando };
 }

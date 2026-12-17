@@ -4,7 +4,8 @@ import { startTransition, useActionState, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { enviarSemApagar } from "@/lib/enviarSemApagar";
 import { CAMPOS } from "@/lib/camposPlanilha";
-import { corrigirTelefone, criarReserva, importarReservas, marcarLinkEnviado } from "./actions";
+import { cancelarCard, corrigirTelefone, criarReserva, importarReservas, marcarLinkEnviado } from "./actions";
+import type { FaltouNaPlanilha } from "@/lib/importarReservas";
 
 type Unidade = { id: string; nome: string };
 
@@ -258,6 +259,37 @@ function ImportarPorEmail({ porEmail }: { porEmail: PorEmail }) {
   );
 }
 
+/** Reservas do painel que não vieram na planilha: a equipe confere e cancela uma a uma (o app nunca cancela sozinho). */
+function FaltaramNaPlanilha({ lista }: { lista: FaltouNaPlanilha[] }) {
+  const [canceladas, setCanceladas] = useState<string[]>([]);
+  const [cancelando, setCancelando] = useState<string | null>(null);
+  const dm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  function cancelar(id: string) {
+    setCancelando(id);
+    const fd = new FormData(); fd.set("id", id);
+    startTransition(async () => {
+      await cancelarCard(fd);
+      setCanceladas((c) => [...c, id]); setCancelando(null);
+    });
+  }
+  return (
+    <div className="field" role="status">
+      <span className="label">Não vieram nesta planilha</span>
+      <span className="hint">Estas reservas estão no painel, mas não apareceram na planilha. Se foram canceladas no sistema de reservas, cancele aqui. Se não foram, deixe como estão.</span>
+      <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 6 }}>
+        {lista.map((f) => (
+          <li key={f.id} style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+            <span>{f.titular} · {dm(f.checkIn)} a {dm(f.checkOut)}</span>
+            {canceladas.includes(f.id)
+              ? <span className="muted small">Cancelada</span>
+              : <button className="btn" type="button" disabled={cancelando !== null} onClick={() => cancelar(f.id)}>{cancelando === f.id ? "Cancelando…" : "Cancelar reserva"}</button>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function ImportarReservas({ porEmail = null }: { porEmail?: PorEmail }) {
   const [aberto, setAberto] = useState(false);
   const [arquivo, setArquivo] = useState<File | null>(null);
@@ -315,6 +347,7 @@ export function ImportarReservas({ porEmail = null }: { porEmail?: PorEmail }) {
       {res?.detalhes && res.detalhes.length > 0 && (
         <ul className="muted small" style={{ margin: 0, paddingLeft: 18 }}>{res.detalhes.map((d) => <li key={d}>{d}</li>)}</ul>
       )}
+      {res?.ok && res.faltando && res.faltando.length > 0 && <FaltaramNaPlanilha key={res.mensagem} lista={res.faltando} />}
       {res?.ok && res.ligacaoSalva && (
         <button className="btn ghost" type="button" disabled={pendente || !arquivo} onClick={(e) => {
           const form = (e.currentTarget as HTMLButtonElement).form!;
