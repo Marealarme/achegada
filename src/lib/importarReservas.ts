@@ -238,6 +238,7 @@ export async function aplicarReservas(
   // reservas do painel que sumiram da planilha (planilha ou e-mail; a Stays tem regra própria): o sistema de reservas pode
   // ter cancelado sem a planilha trazer a linha "Cancelada". Só AVISA — quem cancela é a equipe, pelo botão.
   let faltando: FaltouNaPlanilha[] = [];
+  let planilhaParcial = false;
   if (!extra.fonte && reservas.length) {
     const entradasArq = reservas.map((r) => r.checkIn).sort();
     const { data: ativas } = await db.from("reservas")
@@ -246,10 +247,15 @@ export async function aplicarReservas(
       .is("cancelada_em", null).is("descartada_em", null).is("checkin_em", null).is("checkout_em", null)
       .gte("check_in", entradasArq[0]).lte("check_in", entradasArq[entradasArq.length - 1]).gte("check_out", hoje);
     const naPlanilha = new Set(refs);
-    faltando = (ativas ?? [])
-      .filter((a) => !naPlanilha.has(a.referencia_externa as string))
-      .map((a) => ({ id: a.id as string, titular: (a.titular as string) || "Hóspede", checkIn: a.check_in as string, checkOut: a.check_out as string }))
-      .sort((a, b) => a.checkIn.localeCompare(b.checkIn));
+    const lista = ativas ?? [];
+    const ausentes = lista.filter((a) => !naPlanilha.has(a.referencia_externa as string));
+    // planilha parcial (ex.: exportada pela DATA DA RESERVA, não pela data de chegada): a maioria das reservas do
+    // período não vem nela e não dá para saber quem foi cancelado. Só lista quando a planilha cobre o período (≥ 80%).
+    planilhaParcial = lista.length > 0 && (lista.length - ausentes.length) / lista.length < 0.8;
+    if (!planilhaParcial)
+      faltando = ausentes
+        .map((a) => ({ id: a.id as string, titular: (a.titular as string) || "Hóspede", checkIn: a.check_in as string, checkOut: a.check_out as string }))
+        .sort((a, b) => a.checkIn.localeCompare(b.checkIn));
   }
 
   revalidatePath("/painel");
@@ -267,6 +273,8 @@ export async function aplicarReservas(
   const periodo = reservas.length ? ` ${extra.fonte ?? "A planilha"} tinha ${reservas.length} reserva(s), com check-in de ${br(entradas[0])} a ${br(entradas[entradas.length - 1])} e check-out até ${br(saidas[saidas.length - 1])}.${extra.fonte ? "" : " Se faltou alguém, confira o filtro de datas usado ao exportar do sistema de reservas."}` : "";
   const sumiram = faltando.length
     ? ` Atenção: ${faltando.length} reserva(s) do painel não vieram nesta planilha e podem ter sido canceladas no sistema de reservas: ${faltando.map((f) => `${f.titular} (${br(f.checkIn).slice(0, 5)})`).join(", ")}. Se foram canceladas, cancele no painel.`
-    : "";
+    : planilhaParcial
+      ? " A planilha não trouxe todas as reservas do período (parece exportada pela data em que a reserva foi feita). Para o app achar as canceladas, exporte pela data de chegada e com as canceladas incluídas."
+      : "";
   return { ok: true, mensagem: `Importação concluída: ${partes.join(", ")}.${aviso}${periodo}${sumiram}`, detalhes: [...datasAtualizadas.map((d) => `Datas atualizadas — ${d}`), ...ignoradas], ligacaoSalva: usouLigacao, faltando };
 }
