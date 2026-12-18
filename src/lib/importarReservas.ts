@@ -71,6 +71,32 @@ export async function aplicarReservas(
     return data?.id ?? null;
   }
 
+  // reserva de OTA que mudou de data no sistema de reservas pode voltar com OUTRO nº (o Hotel Link cria uma reserva nova
+  // com o mesmo código do Booking/Airbnb). Antes de comparar, liga o card antigo ao nº novo pelo código da OTA — assim
+  // as datas se atualizam no mesmo card, em vez de nascer um card repetido. Só quando o casamento é único dos dois lados.
+  {
+    const ativa = (s: string) => /confirm|check.?in|hospedad|in.?house|checked.?in/i.test(s) && !/check.?out|cancel/i.test(s);
+    const porOtaArq = new Map<string, string[]>();
+    for (const r of reservas) {
+      const ota = ehOta(r.origem) ? (r.otaReferencia || "").trim() : "";
+      if (ota && ativa(r.status) && r.checkOut >= hoje) porOtaArq.set(ota, [...(porOtaArq.get(ota) ?? []), r.referencia]);
+    }
+    const otas = [...porOtaArq.keys()];
+    if (otas.length) {
+      const { data: cards } = await db.from("reservas").select("id, referencia_externa, ota_referencia")
+        .eq("pousada_id", pousadaId).in("ota_referencia", otas).is("cancelada_em", null).is("descartada_em", null);
+      const cardsPorOta = new Map<string, { id: string; referencia_externa: string | null }[]>();
+      for (const c of cards ?? []) cardsPorOta.set(c.ota_referencia as string, [...(cardsPorOta.get(c.ota_referencia as string) ?? []), c as { id: string; referencia_externa: string | null }]);
+      for (const [ota, refsDaOta] of porOtaArq) {
+        const cs = cardsPorOta.get(ota) ?? [];
+        if (refsDaOta.length !== 1 || cs.length !== 1) continue;
+        const [novaRef] = refsDaOta, card = cs[0];
+        if (!card.referencia_externa || card.referencia_externa === novaRef) continue;
+        await db.from("reservas").update({ referencia_externa: novaRef }).eq("id", card.id);
+      }
+    }
+  }
+
   const refs = reservas.map((r) => r.referencia);
   const { data: existentes, error: errExist } = await db.from("reservas")
     .select("id, referencia_externa, telefone, cancelada_em, checkin_em, fnrh_reserva_id, check_in, check_out, adultos, criancas, ota_referencia, pre_chegadas(id)").eq("pousada_id", pousadaId).in("referencia_externa", refs.length ? refs : ["-"]);
