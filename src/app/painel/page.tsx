@@ -297,7 +297,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
             <p className="empty">Nenhuma reserva ainda. Use “Importar reservas” para subir a planilha com as próximas reservas, ou “+ Nova reserva” para criar uma.</p>
           ) : (
             <>
-            <FiltroLista alvo="lista-reservas" placeholder="Buscar hóspede, reserva, chalé ou telefone" />
+            <FiltroLista alvo="lista-reservas" placeholder="Buscar hóspede, reserva, chalé, telefone ou placa" />
             <div className="list" id="lista-reservas">
               {reservas.map((x) => {
                 const st = etapa(x);
@@ -308,7 +308,12 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
                 return (
                   <div key={x.id} id={`r-${x.id}`} className={aberta ? "item aberto" : "item"}
                     data-busca={[x.titular, x.unidades?.nome, x.telefone, (x as { referencia_externa?: string | null }).referencia_externa, x.origem,
-                      ...(x.hospedes_reserva ?? []).map((h) => `${h.hospedes?.nome ?? ""} ${h.hospedes?.cpf ?? ""}`)].filter(Boolean).join(" ")}>
+                      ...(x.hospedes_reserva ?? []).map((h) => `${h.hospedes?.nome ?? ""} ${h.hospedes?.cpf ?? ""}`),
+                      // placa do carro (ficha do check-in online): achar de quem é o carro no estacionamento
+                      ...(Array.isArray(x.pre_chegadas) ? x.pre_chegadas : x.pre_chegadas ? [x.pre_chegadas] : []).map((p) => {
+                        const placa = (p as { placa?: string | null }).placa ?? "";
+                        return placa ? `${placa} ${placa.slice(0, 3)}-${placa.slice(3)}` : "";
+                      })].filter(Boolean).join(" ")}>
                     <Link href={aberta ? "/painel" : `/painel?r=${x.id}#r-${x.id}`} className="row" aria-current={aberta} aria-expanded={aberta}>
                       <span className="date"><b>{dt.dia}</b><span>{dt.mes}</span></span>
                       <span className="who"><b>{x.titular}</b><span>{x.unidades?.nome ?? "—"} · {noites(x.check_in, x.check_out)} noites · {x.adultos + x.criancas} hósp.{canalLegivel(x.origem) ? ` · ${canalLegivel(x.origem)}` : ""}</span></span>
