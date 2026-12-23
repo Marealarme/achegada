@@ -7,6 +7,7 @@ import { lerPlanilhaReservas, type Indices, type MapaSalvo, type PedidoMapeament
 import { atualizarDatasReserva, cancelarReserva, ErroFnrh } from "@/lib/fnrh/cliente";
 import { numeroReserva } from "@/lib/fnrh/envio";
 import { paresUnicos, pessoaDoCard } from "@/lib/vinculo";
+import { nomeMascarado } from "@/lib/util";
 
 /** Reserva ativa do painel que não veio na planilha, dentro do período que a planilha cobre (pode ter sido cancelada). */
 export type FaltouNaPlanilha = { id: string; titular: string; checkIn: string; checkOut: string };
@@ -99,10 +100,10 @@ export async function aplicarReservas(
 
   const refs = reservas.map((r) => r.referencia);
   const { data: existentes, error: errExist } = await db.from("reservas")
-    .select("id, referencia_externa, telefone, cancelada_em, checkin_em, fnrh_reserva_id, check_in, check_out, adultos, criancas, ota_referencia, pre_chegadas(id)").eq("pousada_id", pousadaId).in("referencia_externa", refs.length ? refs : ["-"]);
+    .select("id, referencia_externa, titular, telefone, cancelada_em, checkin_em, fnrh_reserva_id, check_in, check_out, adultos, criancas, ota_referencia, pre_chegadas(id)").eq("pousada_id", pousadaId).in("referencia_externa", refs.length ? refs : ["-"]);
   if (errExist) return { ok: false, mensagem: "O banco ainda não está pronto para a importação. Rode as migrações 0005 e 0007 no Supabase." };
   type Existente = {
-    id: string; telefone: string | null; pre_chegadas: unknown; cancelada_em: string | null; checkin_em: string | null; fnrh_reserva_id: string | null;
+    id: string; titular: string | null; telefone: string | null; pre_chegadas: unknown; cancelada_em: string | null; checkin_em: string | null; fnrh_reserva_id: string | null;
     check_in: string; check_out: string; adultos: number; criancas: number; ota_referencia: string | null;
   };
   const porRef = new Map((existentes ?? []).map((r) => [r.referencia_externa as string, r as unknown as Existente]));
@@ -242,7 +243,8 @@ export async function aplicarReservas(
       // sem quarto na planilha ("Unallocated" ou vazio): mantém o chalé que o card já tinha
       const resto = unidade_id ? { ...semQuarto, unidade_id } : semQuarto;
       // sem nome na origem (ex.: Stays sem consultar o cliente de novo): mantém o nome que já está no card
-      const base = r.titular.trim() ? { ...resto, titular } : resto;
+      // nome mascarado (Hotel Link esconde o nome fora da janela de 14 dias, "S**** M*****"): mantém o nome completo do card
+      const base = r.titular.trim() && !(nomeMascarado(r.titular) && !nomeMascarado(atual.titular ?? "*")) ? { ...resto, titular } : resto;
       const { error } = await db.from("reservas").update(foneCard.length >= 10 ? base : { ...base, telefone }).eq("id", atual.id);
       if (error) ignoradas.push(`${quem}: não foi possível atualizar`); else atualizadas++;
     } else if (fichaDaReserva.has(r.referencia)) {

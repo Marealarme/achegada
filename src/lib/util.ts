@@ -53,7 +53,13 @@ export function noites(checkIn: string, checkOut: string): number {
   return Math.max(1, Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 864e5));
 }
 
+/** Nome que o sistema de reservas mostra mascarado (ex.: Hotel Link fora da janela de 14 dias: "S**** M*****"). */
+export function nomeMascarado(nome: string): boolean {
+  return /\*/.test(nome);
+}
+
 export function primeiroNome(titular: string): string {
+  if (nomeMascarado(titular)) return "hóspede";
   return titular.startsWith("Família") ? titular : titular.split(" ")[0];
 }
 
