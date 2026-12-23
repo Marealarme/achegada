@@ -56,13 +56,14 @@ export async function POST(req: Request) {
   // "Confirmação de Reserva" do Hotel Link (encaminhada pela pousada): guarda o e-mail do hóspede pelo nº da reserva.
   // O Hotel Link vai apagar e-mail e telefone da planilha; assim o lembrete automático continua chegando.
   const remetente = d.from ? enderecoDe(d.from) : "";
-  if (/hotellinksolutions\.com$/i.test(remetente)) {
+  const pareceConfirmacao = /hotellinksolutions\.com$/i.test(remetente) || /confirma[çc][ãa]o de reserva|booking confirmation|reservation confirmation/i.test(d.subject ?? "");
+  if (pareceConfirmacao) {
     const r = await fetch(`https://api.resend.com/emails/receiving/${d.email_id}`, { headers: { Authorization: `Bearer ${chaveApi}` } });
     if (!r.ok) return NextResponse.json({ ok: true, ignorado: "não li a confirmação" });
     const m = (await r.json()) as { subject?: string; text?: string | null; html?: string | null; to?: string[]; cc?: string[]; headers?: Record<string, string> };
     const assunto = m.subject ?? d.subject ?? "";
-    if (!ehConfirmacaoHotelLink(remetente, assunto)) return NextResponse.json({ ok: true, ignorado: "e-mail do Hotel Link que não é confirmação" });
-    const texto = m.text || (m.html ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ");
+    const texto = m.text || (m.html ?? "").replace(/<br\s*\/?>|<\/(p|div|tr)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ");
+    if (!ehConfirmacaoHotelLink(remetente, assunto, texto)) return NextResponse.json({ ok: true, ignorado: "e-mail do Hotel Link que não é confirmação" });
     const cab = m.headers ?? {};
     const para = [...(m.to ?? []), ...(m.cc ?? []), ...(d.to ?? []), ...(d.cc ?? []),
       ...[cab.to, cab.To, cab.cc, cab.Cc].filter(Boolean).flatMap((v) => String(v).split(","))];
