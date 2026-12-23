@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "teste:stays": "NODE_OPTIONS=--conditions=react-server npx -y tsx testes/stays.ts",
+    "teste:contato": "NODE_OPTIONS=--conditions=react-server npx -y tsx testes/contatoHotelLink.ts",
     "teste:lembretes": "NODE_OPTIONS=--conditions=react-server npx -y tsx testes/lembretes.ts"
   },
   "dependencies": {

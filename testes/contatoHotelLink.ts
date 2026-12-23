@@ -1,0 +1,15 @@
+import { ehConfirmacaoHotelLink, lerConfirmacaoHotelLink } from "../src/lib/contatoHotelLink";
+let falhas = 0;
+const ok = (c: boolean, m: string) => { if (!c) { falhas++; console.log("FALHOU:", m); } };
+const texto = "| Obrigado *Nathalia Inoue* --- *Sua reserva está confirmada em Pousada Lua Chalés* Número de Referência: *OF58DB1797545527* |\n| Hóspede | *Nathalia Inoue* |\n| +55 12 99672-3096 | contato@luachales.com.br |";
+const assunto = "Confirmação de Reserva | Pousada Lua Chalés | OF58DB1797545527";
+ok(ehConfirmacaoHotelLink("support@hotellinksolutions.com", assunto), "reconhece confirmação");
+ok(!ehConfirmacaoHotelLink("alguem@gmail.com", assunto), "outro remetente não");
+const r = lerConfirmacaoHotelLink({ assunto, texto, para: ["Nathalia <patinoue@icloud.com>", "contato@luachales.com.br", "lua-f265@mail.innexperts.com.br"], dominioImportacao: "mail.innexperts.com.br" });
+ok(r?.referencia === "OF58DB1797545527", "nº da reserva");
+ok(r?.email === "patinoue@icloud.com", "e-mail do hóspede");
+ok(r?.nome === "Nathalia Inoue", "nome");
+ok(lerConfirmacaoHotelLink({ assunto, texto, para: ["contato@luachales.com.br"], dominioImportacao: "x" }) === null, "só a pousada: nada");
+ok(lerConfirmacaoHotelLink({ assunto: "Oi", texto: "nada", para: ["a@b.com"], dominioImportacao: "x" }) === null, "sem nº: nada");
+console.log(falhas ? `${falhas} falha(s)` : "Tudo certo");
+process.exit(falhas ? 1 : 0);

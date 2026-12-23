@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { supabaseServico } from "@/lib/supabase";
 import { aplicarImportacao } from "@/lib/importarReservas";
 import { DOMINIO_IMPORTACAO, type UltimaImportacaoEmail } from "@/lib/emailImportacao";
+import { ehConfirmacaoHotelLink, lerConfirmacaoHotelLink } from "@/lib/contatoHotelLink";
 
 // Importação de reservas por e-mail.
 // O pousadeiro manda a planilha do sistema de reservas para o endereço da pousada
@@ -42,7 +43,7 @@ export async function POST(req: Request) {
 
   const evento = JSON.parse(corpo) as {
     type?: string;
-    data?: { email_id?: string; from?: string; to?: string[]; cc?: string[]; attachments?: { id: string; filename?: string; content_type?: string }[] };
+    data?: { email_id?: string; from?: string; to?: string[]; cc?: string[]; subject?: string; attachments?: { id: string; filename?: string; content_type?: string }[] };
   };
   if (evento.type !== "email.received" || !evento.data?.email_id) return NextResponse.json({ ok: true });
   const d = evento.data;
@@ -50,8 +51,42 @@ export async function POST(req: Request) {
   // de qual pousada é: o endereço tem o código da pousada antes do @
   const codigos = [...(d.to ?? []), ...(d.cc ?? [])].map(enderecoDe)
     .filter((e) => e.endsWith(`@${DOMINIO_IMPORTACAO}`)).map((e) => e.split("@")[0]);
-  if (!codigos.length) return NextResponse.json({ ok: true, ignorado: "sem endereço de pousada" });
   const db = supabaseServico();
+
+  // "Confirmação de Reserva" do Hotel Link (encaminhada pela pousada): guarda o e-mail do hóspede pelo nº da reserva.
+  // O Hotel Link vai apagar e-mail e telefone da planilha; assim o lembrete automático continua chegando.
+  const remetente = d.from ? enderecoDe(d.from) : "";
+  if (/hotellinksolutions\.com$/i.test(remetente)) {
+    const r = await fetch(`https://api.resend.com/emails/receiving/${d.email_id}`, { headers: { Authorization: `Bearer ${chaveApi}` } });
+    if (!r.ok) return NextResponse.json({ ok: true, ignorado: "não li a confirmação" });
+    const m = (await r.json()) as { subject?: string; text?: string | null; html?: string | null; to?: string[]; cc?: string[]; headers?: Record<string, string> };
+    const assunto = m.subject ?? d.subject ?? "";
+    if (!ehConfirmacaoHotelLink(remetente, assunto)) return NextResponse.json({ ok: true, ignorado: "e-mail do Hotel Link que não é confirmação" });
+    const texto = m.text || (m.html ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ");
+    const cab = m.headers ?? {};
+    const para = [...(m.to ?? []), ...(m.cc ?? []), ...(d.to ?? []), ...(d.cc ?? []),
+      ...[cab.to, cab.To, cab.cc, cab.Cc].filter(Boolean).flatMap((v) => String(v).split(","))];
+    const lido = lerConfirmacaoHotelLink({ assunto, texto, para, dominioImportacao: DOMINIO_IMPORTACAO });
+    if (!lido) return NextResponse.json({ ok: true, ignorado: "confirmação sem e-mail do hóspede" });
+    // pousada: pelo endereço de importação; encaminhada pelo Gmail (sem o endereço no cabeçalho), pelo nº da reserva
+    let pousadaId: string | null = null;
+    if (codigos.length) {
+      const { data: p } = await db.from("pousadas").select("id").in("email_importacao", codigos).limit(1).maybeSingle();
+      pousadaId = (p?.id as string) ?? null;
+    }
+    if (!pousadaId) {
+      const { data: rs } = await db.from("reservas").select("pousada_id").eq("referencia_externa", lido.referencia).limit(2);
+      const ps = [...new Set((rs ?? []).map((x) => x.pousada_id as string))];
+      pousadaId = ps.length === 1 ? ps[0] : null;
+    }
+    if (!pousadaId) return NextResponse.json({ ok: true, ignorado: "reserva não encontrada" });
+    await db.from("contatos_reserva").upsert({ pousada_id: pousadaId, referencia: lido.referencia, email: lido.email, nome: lido.nome, recebido_em: new Date().toISOString() });
+    // card já existe sem e-mail: completa agora (nunca troca um e-mail que já está no card)
+    await db.from("reservas").update({ email: lido.email }).eq("pousada_id", pousadaId).eq("referencia_externa", lido.referencia).is("email", null);
+    return NextResponse.json({ ok: true, contato: lido.referencia });
+  }
+
+  if (!codigos.length) return NextResponse.json({ ok: true, ignorado: "sem endereço de pousada" });
   const { data: pousada } = await db.from("pousadas").select("id").in("email_importacao", codigos).limit(1).maybeSingle();
   if (!pousada) return NextResponse.json({ ok: true, ignorado: "endereço desconhecido" });
   const pousadaId = pousada.id as string;
@@ -61,6 +96,19 @@ export async function POST(req: Request) {
     const ultima: UltimaImportacaoEmail = { em: new Date().toISOString(), de, ...r };
     await db.from("pousadas").update({ ultima_importacao_email: ultima }).eq("id", pousadaId);
     return NextResponse.json({ ok: true, resultado: ultima });
+  }
+
+  // Gmail pedindo para confirmar o encaminhamento automático para este endereço: mostra o código na tela de importação
+  if (/forwarding-noreply@google\.com$/i.test(de ?? "")) {
+    const r = await fetch(`https://api.resend.com/emails/receiving/${d.email_id}`, { headers: { Authorization: `Bearer ${chaveApi}` } });
+    const m = r.ok ? ((await r.json()) as { text?: string | null; html?: string | null }) : {};
+    const texto = m.text || (m.html ?? "").replace(/<[^>]+>/g, " ");
+    const codigo = texto.match(/(?:c[óo]digo de confirma[çc][ãa]o|confirmation code)\s*:?\s*(\d{6,})/i)?.[1];
+    const link = texto.match(/https:\/\/mail[^\s"<>]*google\.com\/mail\/vf[^\s"<>]*/i)?.[0];
+    return registrar({ ok: false, mensagem: codigo
+      ? `O Gmail pediu para confirmar o encaminhamento. Código de confirmação: ${codigo}. Cole esse código no Gmail (Configurações → Encaminhamento) para terminar.`
+      : link ? `O Gmail pediu para confirmar o encaminhamento. Abra este link para confirmar: ${link}`
+      : "O Gmail pediu para confirmar o encaminhamento, mas não achei o código. Peça para reenviar a confirmação no Gmail." });
   }
 
   // anexos: o Resend dá um link temporário para baixar cada um

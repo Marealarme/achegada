@@ -99,6 +99,12 @@ export async function aplicarReservas(
   }
 
   const refs = reservas.map((r) => r.referencia);
+  // e-mail do hóspede lido da "Confirmação de Reserva" do Hotel Link (a planilha vai deixar de trazer e-mail e telefone)
+  const contatos = new Map<string, string>();
+  {
+    const { data: cs } = await db.from("contatos_reserva").select("referencia, email").eq("pousada_id", pousadaId).in("referencia", refs.length ? refs : ["-"]);
+    for (const c of cs ?? []) if (c.email) contatos.set(c.referencia as string, c.email as string);
+  }
   const { data: existentes, error: errExist } = await db.from("reservas")
     .select("id, referencia_externa, titular, telefone, cancelada_em, checkin_em, fnrh_reserva_id, check_in, check_out, adultos, criancas, ota_referencia, pre_chegadas(id)").eq("pousada_id", pousadaId).in("referencia_externa", refs.length ? refs : ["-"]);
   if (errExist) return { ok: false, mensagem: "O banco ainda não está pronto para a importação. Rode as migrações 0005 e 0007 no Supabase." };
@@ -202,7 +208,8 @@ export async function aplicarReservas(
       ota_referencia: ehOta(r.origem) ? r.otaReferencia || r.referencia : null,
       ...valores(r), ...status(r),
       // e-mail do hóspede (para o lembrete automático do check-in online); sem e-mail válido, não apaga o que já tinha
-      ...(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((r.email ?? "").trim()) ? { email: (r.email ?? "").trim().toLowerCase() } : {}),
+      ...(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((r.email ?? "").trim()) ? { email: (r.email ?? "").trim().toLowerCase() }
+        : contatos.has(r.referencia) ? { email: contatos.get(r.referencia)! } : {}),
     };
     const atual = porRef.get(r.referencia);
     if (atual) {
