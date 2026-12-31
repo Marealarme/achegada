@@ -92,7 +92,7 @@ export async function POST(req: Request) {
       ...[cab.to, cab.To, cab.cc, cab.Cc].filter(Boolean).flatMap((v) => String(v).split(","))];
     const lido = ehConfirmacaoHotelLink(remetente, assunto, texto) ? lerConfirmacaoHotelLink({ assunto, texto, para, dominioImportacao: DOMINIO_IMPORTACAO }) : null;
     const ref = evento ? (evento.tipo === "alterada" ? evento.referencia : evento.reserva.referencia) : lido?.referencia;
-    if (!ref) return NextResponse.json({ ok: true, ignorado: "e-mail do Hotel Link sem reserva" });
+    if (!ref) { console.log(`[email Hotel Link] não entendi: ${assunto.slice(0, 80)}`); return NextResponse.json({ ok: true, ignorado: "e-mail do Hotel Link sem reserva" }); }
     // pousada: pelo endereço de importação; sem ele no cabeçalho, pelo nº da reserva (se só uma pousada tem)
     let pousadaId: string | null = null;
     if (codigos.length) {
@@ -115,6 +115,7 @@ export async function POST(req: Request) {
     }
     // card já existe sem e-mail: completa agora (nunca troca um e-mail que já está no card)
     if (lido) await db.from("reservas").update({ email: lido.email }).eq("pousada_id", pousadaId).eq("referencia_externa", lido.referencia).is("email", null);
+    console.log(`[email Hotel Link] ${evento?.tipo ?? "contato"} ${ref}: ${resultado || (lido ? "e-mail do hóspede guardado" : "sem mudança")}`);
     return NextResponse.json({ ok: true, referencia: ref, tipo: evento?.tipo ?? "contato", resultado });
   }
 
