@@ -15,6 +15,10 @@ if (r && r.tipo !== "alterada") {
   ok(r.reserva.origem === "Airbnb" && r.reserva.quarto === "", "airbnb: canal, sem chalé");
 }
 
+// encaminhada à mão: o cabeçalho do Gmail tem a data do e-mail antes das datas da reserva
+r = lerEmailHotelLink("Fwd: Nova Reserva Airbnb | AI1C121798654188 (HM5RWWTWDW)", "---------- Forwarded message ---------\nFrom: no-reply <do-not-reply@hotellinksolutions.com>\nDate: Wed, Dec 30, 2026 at 3:09 PM\nSubject: Nova Reserva Airbnb\nTo: <contato@luachales.com.br>\n" + airbnb);
+ok(r?.tipo === "nova" && r.reserva.checkIn === "2027-01-02" && r.reserva.checkOut === "2027-01-04", "encaminhada: datas da reserva, não do e-mail");
+
 const booking = "| *SUA RESERVA* |\n| *Hóspede:* | JULIA TESTE (Brazil) |\n| | jt.1@guest.booking.com |\n| *Check-in:* | Tuesday, January 12, 2027 from 15:00 |\n| *Check-out:* | Friday, January 15, 2027 until 12:00 |\n| *Número de hóspedes:* | 2 adultos |\n| *Reservado em:* | Tuesday, December 29, 2026 |\n| *Condições de Reserva:* | 1 criança (até e incluindo 4 anos) se hospeda de graça |";
 r = lerEmailHotelLink("Nova Reserva Booking.com | BO3EB21798566591N3203 (6256746527)", booking);
 ok(r?.tipo === "nova" && r.reserva.titular === "JULIA TESTE", "booking: nome sem país");

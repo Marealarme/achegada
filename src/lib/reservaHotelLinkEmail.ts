@@ -67,7 +67,10 @@ export function lerEmailHotelLink(assunto: string, texto: string): EmailHotelLin
   if (!ref) return null;
   if (tipo === "alterada") return { tipo, referencia: ref };
 
-  const [checkIn, checkOut] = datas(t);
+  // datas: as duas primeiras DEPOIS do rótulo "Check-in" (o cabeçalho de um encaminhamento, "Date: Dec 30, 2026", vem antes)
+  const ini = t.search(/check-?in/i);
+  if (ini < 0) return null;
+  const [checkIn, checkOut] = datas(t.slice(ini));
   if (!checkIn || !checkOut || checkOut <= checkIn) return null;
 
   // nome: "Hóspede: NOME (Brazil)", "Guest: NOME" (aviso para a pousada) ou "Obrigado NOME" / "Prezado(a) NOME" (cópia do e-mail do hóspede)
