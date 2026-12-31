@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { supabaseServico } from "@/lib/supabase";
-import { aplicarImportacao } from "@/lib/importarReservas";
+import { aplicarImportacao, aplicarReservas } from "@/lib/importarReservas";
+import { lerEmailHotelLink } from "@/lib/reservaHotelLinkEmail";
+import type { ReservaHL } from "@/lib/hotellink";
 import { DOMINIO_IMPORTACAO, type UltimaImportacaoEmail } from "@/lib/emailImportacao";
 import { ehConfirmacaoHotelLink, lerConfirmacaoHotelLink } from "@/lib/contatoHotelLink";
 
@@ -29,6 +31,24 @@ function assinaturaValida(corpo: string, h: Headers, segredo: string) {
   });
 }
 
+/**
+ * Repassa a reserva para o Bateu (escala da limpeza), quando a pousada usa os dois apps.
+ * BATEU_POUSADAS = "<id no A Chegada>:<id no Bateu>,…"; BATEU_EMAIL_SEGREDO = o mesmo valor nas duas Vercel.
+ * Falha no Bateu não atrapalha o A Chegada (o relatório do dia corrige).
+ */
+async function avisarBateu(pousadaId: string, r: ReservaHL, cancelada: boolean) {
+  const segredo = process.env.BATEU_EMAIL_SEGREDO;
+  const par = (process.env.BATEU_POUSADAS ?? "").split(",").map((x) => x.trim().split(":")).find(([a]) => a === pousadaId);
+  if (!segredo || !par?.[1]) return;
+  try {
+    await fetch(`${process.env.BATEU_URL ?? "https://bateu.innexperts.com.br"}/api/reservas/email`, {
+      method: "POST", headers: { "content-type": "application/json", "x-segredo": segredo },
+      body: JSON.stringify({ pousadaId: par[1], referencia: r.referencia, entrada: r.checkIn, saida: r.checkOut, hospede: r.titular, cancelada, tipoChale: "" }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch { /* o relatório do dia corrige */ }
+}
+
 const enderecoDe = (s: string) => (s.match(/<([^>]+)>/)?.[1] ?? s).trim().toLowerCase();
 const ehPlanilha = (nome: string, tipo: string) =>
   /\.(xlsx?|csv|xml)$/i.test(nome) || /spreadsheet|excel|csv|ms-excel|xml/i.test(tipo);
@@ -53,38 +73,49 @@ export async function POST(req: Request) {
     .filter((e) => e.endsWith(`@${DOMINIO_IMPORTACAO}`)).map((e) => e.split("@")[0]);
   const db = supabaseServico();
 
-  // "Confirmação de Reserva" do Hotel Link (encaminhada pela pousada): guarda o e-mail do hóspede pelo nº da reserva.
-  // O Hotel Link vai apagar e-mail e telefone da planilha; assim o lembrete automático continua chegando.
+  // E-mails automáticos do Hotel Link (encaminhados pelo Gmail da pousada): reserva nova, confirmação, cancelamento, alteração.
+  // A reserva entra no painel na hora (sem esperar a planilha do dia) e a confirmação ainda dá o e-mail do hóspede
+  // (o Hotel Link apaga e-mail e telefone da planilha; assim o lembrete automático continua chegando).
   const remetente = d.from ? enderecoDe(d.from) : "";
-  const pareceConfirmacao = /hotellinksolutions\.com$/i.test(remetente) || /confirma[çc][ãa]o de reserva|booking confirmation|reservation confirmation/i.test(d.subject ?? "");
-  if (pareceConfirmacao) {
+  const assuntoHL = /confirma[çc][ãa]o de reserva|booking confirmation|reservation confirmation|nova reserva|cancelamento de reserva|altera[çc][ãa]o na reserva|substitui[çc][ãa]o de reserva/i;
+  if (/hotellinksolutions\.com$/i.test(remetente) || assuntoHL.test(d.subject ?? "")) {
     const r = await fetch(`https://api.resend.com/emails/receiving/${d.email_id}`, { headers: { Authorization: `Bearer ${chaveApi}` } });
-    if (!r.ok) return NextResponse.json({ ok: true, ignorado: "não li a confirmação" });
+    if (!r.ok) return NextResponse.json({ ok: true, ignorado: "não li o e-mail do Hotel Link" });
     const m = (await r.json()) as { subject?: string; text?: string | null; html?: string | null; to?: string[]; cc?: string[]; headers?: Record<string, string> };
     const assunto = m.subject ?? d.subject ?? "";
-    const texto = m.text || (m.html ?? "").replace(/<br\s*\/?>|<\/(p|div|tr)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ");
-    if (!ehConfirmacaoHotelLink(remetente, assunto, texto)) return NextResponse.json({ ok: true, ignorado: "e-mail do Hotel Link que não é confirmação" });
+    const texto = m.text || (m.html ?? "").replace(/<br\s*\/?>|<\/(p|div|tr|td|th)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+    // só e-mail do Hotel Link (direto, ou encaminhado à mão com o Hotel Link no corpo)
+    if (!/hotellinksolutions\.com$/i.test(remetente) && !/hotellinksolutions\.com/i.test(texto)) return NextResponse.json({ ok: true, ignorado: "não é do Hotel Link" });
+    const evento = lerEmailHotelLink(assunto, texto);
     const cab = m.headers ?? {};
     const para = [...(m.to ?? []), ...(m.cc ?? []), ...(d.to ?? []), ...(d.cc ?? []),
       ...[cab.to, cab.To, cab.cc, cab.Cc].filter(Boolean).flatMap((v) => String(v).split(","))];
-    const lido = lerConfirmacaoHotelLink({ assunto, texto, para, dominioImportacao: DOMINIO_IMPORTACAO });
-    if (!lido) return NextResponse.json({ ok: true, ignorado: "confirmação sem e-mail do hóspede" });
-    // pousada: pelo endereço de importação; encaminhada pelo Gmail (sem o endereço no cabeçalho), pelo nº da reserva
+    const lido = ehConfirmacaoHotelLink(remetente, assunto, texto) ? lerConfirmacaoHotelLink({ assunto, texto, para, dominioImportacao: DOMINIO_IMPORTACAO }) : null;
+    const ref = evento ? (evento.tipo === "alterada" ? evento.referencia : evento.reserva.referencia) : lido?.referencia;
+    if (!ref) return NextResponse.json({ ok: true, ignorado: "e-mail do Hotel Link sem reserva" });
+    // pousada: pelo endereço de importação; sem ele no cabeçalho, pelo nº da reserva (se só uma pousada tem)
     let pousadaId: string | null = null;
     if (codigos.length) {
       const { data: p } = await db.from("pousadas").select("id").in("email_importacao", codigos).limit(1).maybeSingle();
       pousadaId = (p?.id as string) ?? null;
     }
     if (!pousadaId) {
-      const { data: rs } = await db.from("reservas").select("pousada_id").eq("referencia_externa", lido.referencia).limit(2);
+      const { data: rs } = await db.from("reservas").select("pousada_id").eq("referencia_externa", ref).limit(2);
       const ps = [...new Set((rs ?? []).map((x) => x.pousada_id as string))];
       pousadaId = ps.length === 1 ? ps[0] : null;
     }
-    if (!pousadaId) return NextResponse.json({ ok: true, ignorado: "reserva não encontrada" });
-    await db.from("contatos_reserva").upsert({ pousada_id: pousadaId, referencia: lido.referencia, email: lido.email, nome: lido.nome, recebido_em: new Date().toISOString() });
+    if (!pousadaId) return NextResponse.json({ ok: true, ignorado: "pousada não encontrada" });
+    if (lido) await db.from("contatos_reserva").upsert({ pousada_id: pousadaId, referencia: lido.referencia, email: lido.email, nome: lido.nome, recebido_em: new Date().toISOString() });
+    let resultado = "";
+    if (evento && evento.tipo !== "alterada") {
+      // mesma regra da planilha: não duplica, não mexe em quem já fez o check-in online, chalé fica para a planilha do dia
+      const res = await aplicarReservas(pousadaId, null, [evento.reserva], {}, { fonte: "O e-mail do Hotel Link" });
+      resultado = res.mensagem;
+      await avisarBateu(pousadaId, evento.reserva, evento.tipo === "cancelada");
+    }
     // card já existe sem e-mail: completa agora (nunca troca um e-mail que já está no card)
-    await db.from("reservas").update({ email: lido.email }).eq("pousada_id", pousadaId).eq("referencia_externa", lido.referencia).is("email", null);
-    return NextResponse.json({ ok: true, contato: lido.referencia });
+    if (lido) await db.from("reservas").update({ email: lido.email }).eq("pousada_id", pousadaId).eq("referencia_externa", lido.referencia).is("email", null);
+    return NextResponse.json({ ok: true, referencia: ref, tipo: evento?.tipo ?? "contato", resultado });
   }
 
   if (!codigos.length) return NextResponse.json({ ok: true, ignorado: "sem endereço de pousada" });

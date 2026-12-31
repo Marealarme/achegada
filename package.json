@@ -9,7 +9,8 @@
     "lint": "eslint",
     "teste:stays": "NODE_OPTIONS=--conditions=react-server npx -y tsx testes/stays.ts",
     "teste:contato": "NODE_OPTIONS=--conditions=react-server npx -y tsx testes/contatoHotelLink.ts",
-    "teste:lembretes": "NODE_OPTIONS=--conditions=react-server npx -y tsx testes/lembretes.ts"
+    "teste:lembretes": "NODE_OPTIONS=--conditions=react-server npx -y tsx testes/lembretes.ts",
+    "teste:email-reserva": "NODE_OPTIONS=--conditions=react-server npx -y tsx testes/reservaHotelLinkEmail.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
